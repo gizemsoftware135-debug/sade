@@ -5783,7 +5783,8 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
         pt: Point,
     }
 
-    #[repr(C)]
+      #[repr(C)]
+    #[derive(Clone, Copy)]
     struct KeyboardInput {
         w_vk: u16,
         w_scan: u16,
@@ -5791,6 +5792,7 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
         time: u32,
         dw_extra_info: usize,
     }
+
 
       #[repr(C)]
     union InputUnion {

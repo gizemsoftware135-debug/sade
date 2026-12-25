@@ -5871,13 +5871,16 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
     }
     std::thread::sleep(Duration::from_millis(60));
 
-      let inputs = [
+        const KEYEVENTF_SCANCODE: u32 = 0x0008;
+    const SC_G: u16 = 0x22; // QWERTY 'G' tarama kodu
+
+    let inputs = [
         Input {
             r#type: INPUT_KEYBOARD,
             u: InputUnion {
                 ki: KeyboardInput {
                     w_vk: VK_G,
-                    w_scan: 0,
+                    w_scan: SC_G,
                     dw_flags: 0,
                     time: 0,
                     dw_extra_info: 0,
@@ -5889,14 +5892,39 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
             u: InputUnion {
                 ki: KeyboardInput {
                     w_vk: VK_G,
-                    w_scan: 0,
+                    w_scan: SC_G,
                     dw_flags: KEYEVENTF_KEYUP,
                     time: 0,
                     dw_extra_info: 0,
                 },
             },
         },
+        Input {
+            r#type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeyboardInput {
+                    w_vk: 0,
+                    w_scan: SC_G,
+                    dw_flags: KEYEVENTF_SCANCODE,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        },
+        Input {
+            r#type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeyboardInput {
+                    w_vk: 0,
+                    w_scan: SC_G,
+                    dw_flags: KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        },
     ];
+
 
 
     let sent = unsafe { SendInput(2, inputs.as_ptr(), size_of::<Input>() as i32) };

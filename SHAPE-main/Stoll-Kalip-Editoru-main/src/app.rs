@@ -5792,8 +5792,8 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
         dw_extra_info: usize,
     }
 
-    #[repr(C)]
-    struct InputUnion {
+      #[repr(C)]
+    union InputUnion {
         ki: KeyboardInput,
         _padding: [u8; 24],
     }
@@ -5803,6 +5803,7 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
         r#type: u32,
         u: InputUnion,
     }
+
 
     const INPUT_KEYBOARD: u32 = 1;
     const KEYEVENTF_KEYUP: u32 = 0x0002;
@@ -5868,7 +5869,7 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
     }
     std::thread::sleep(Duration::from_millis(60));
 
-    let inputs = [
+      let inputs = [
         Input {
             r#type: INPUT_KEYBOARD,
             u: InputUnion {
@@ -5894,6 +5895,7 @@ fn send_key_g_to_m1plus() -> Result<(), String> {
             },
         },
     ];
+
 
     let sent = unsafe { SendInput(2, inputs.as_ptr(), size_of::<Input>() as i32) };
     if sent != 2 {

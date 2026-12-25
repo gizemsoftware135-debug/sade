@@ -1,0 +1,31 @@
+name: Build Rust EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Dosyalari Al
+        uses: actions/checkout@v4
+
+      - name: Rust Onbellek
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "**/Cargo.toml"
+
+      - name: Rust EXE Olustur
+        shell: pwsh
+        run: |
+          $cargoFile = Get-ChildItem -Recurse -Filter "Cargo.toml" | Select-Object -First 1
+          Set-Location $cargoFile.DirectoryName
+          cargo build --release
+
+      - name: EXE Dosyasini Indirilebilir Yap
+        uses: actions/upload-artifact@v4
+        with:
+          name: Uygulama-EXE
+          path: "**/target/release/*.exe"

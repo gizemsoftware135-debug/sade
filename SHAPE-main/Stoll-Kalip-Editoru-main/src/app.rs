@@ -5558,9 +5558,11 @@ fn show_side_menu(
                     ) {
                         actions.push(AppAction::SelectAllElements);
                     }
-                    if side_button(ui, tr_en("Kalıbı Kapat", "Close"), gray, true) {
-                        actions.push(AppAction::Exit);
-                    }
+                 if side_button(ui, tr_en("Kalıbı Kapat", "Close"), gray, true) {
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new("kapat_secim_acik"), true));
+}
+
 
                     ui.separator();
                     // Üst menüdeki "Dil / Language" seçiminin aynısı.
@@ -5664,6 +5666,253 @@ fn show_side_menu(
 
     ctx.data_mut(|d| d.insert_temp(open_id, open));
     show_olcu_window(ctx, actions, density_base_mm);
+    show_kapat_secim_window(ctx, state, actions);
+}
+
+fn show_kapat_secim_window(
+    ctx: &egui::Context,
+    state: &mut crate::ui::UiState,
+    actions: &mut Vec<AppAction>,
+) {
+    let open_id = egui::Id::new("kapat_secim_acik");
+    let mut open = ctx.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+    if !open {
+        return;
+    }
+
+    let mut secim: Option<u8> = None;
+    egui::Window::new(tr_en("Kalıbı Kapat — Seçim", "Close Shape — Option"))
+        .id(egui::Id::new("kapat_secim_pencere"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.set_min_width(320.0);
+            ui.label(
+                egui::RichText::new(tr_en(
+                    "Kapatma yöntemini seçin:",
+                    "Choose how to close:",
+                ))
+                .font(bold_font(12.0)),
+            );
+            ui.add_space(8.0);
+
+            if win32_button(
+                ui,
+                tr_en("1. Orijinal Kapat (Çıkış)", "1. Original Close (Exit)"),
+                vec2(ui.available_width(), 28.0),
+                true,
+            )
+            .clicked()
+            {
+                secim = Some(1);
+            }
+
+            ui.add_space(4.0);
+
+            if win32_button(
+                ui,
+                tr_en(
+                    "2. M1plus Açıksa 'G' Tuşuna Bas",
+                    "2. Press 'G' if M1plus is Open",
+                ),
+                vec2(ui.available_width(), 28.0),
+                true,
+            )
+            .clicked()
+            {
+                secim = Some(2);
+            }
+        });
+
+    match secim {
+        Some(1) => {
+            open = false;
+            actions.push(AppAction::Exit);
+        }
+        Some(2) => {
+            open = false;
+            if stoll_kalip_editoru::m1_integration::is_m1plus_running() {
+                match send_key_g_to_m1plus() {
+                    Ok(()) => state.set_status(
+                        tr_en(
+                            "M1plus açık: 'G' tuşu gönderildi.",
+                            "M1plus open: 'G' key sent.",
+                        )
+                        .to_string(),
+                        false,
+                    ),
+                    Err(err) => state.set_status(err, true),
+                }
+            } else {
+                state.set_status(
+                    tr_en(
+                        "M1plus açık değil; 'G' tuşu gönderilmedi.",
+                        "M1plus is not open; 'G' key was not sent.",
+                    )
+                    .to_string(),
+                    true,
+                );
+            }
+        }
+        _ => {}
+    }
+
+    ctx.data_mut(|d| d.insert_temp(open_id, open));
+}
+
+#[cfg(target_os = "windows")]
+fn send_key_g_to_m1plus() -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct Msg {
+        hwnd: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: Point,
+    }
+
+    #[repr(C)]
+    struct KeyboardInput {
+        w_vk: u16,
+        w_scan: u16,
+        dw_flags: u32,
+        time: u32,
+        dw_extra_info: usize,
+    }
+
+    #[repr(C)]
+    struct InputUnion {
+        ki: KeyboardInput,
+        _padding: [u8; 24],
+    }
+
+    #[repr(C)]
+    struct Input {
+        r#type: u32,
+        u: InputUnion,
+    }
+
+    const INPUT_KEYBOARD: u32 = 1;
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
+    const VK_G: u16 = 0x47;
+
+    type EnumWindowsProc = unsafe extern "system" fn(*mut c_void, isize) -> i32;
+
+    unsafe extern "system" {
+        fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: isize) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn GetWindowTextLengthW(hwnd: *mut c_void) -> i32;
+        fn GetWindowTextW(hwnd: *mut c_void, lp_string: *mut u16, n_max_count: i32) -> i32;
+        fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+        fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+        fn PeekMessageW(
+            lp_msg: *mut Msg,
+            hwnd: *mut c_void,
+            w_msg_filter_min: u32,
+            w_msg_filter_max: u32,
+            w_remove_msg: u32,
+        ) -> i32;
+    }
+
+    unsafe extern "system" fn enum_cb(hwnd: *mut c_void, l_param: isize) -> i32 {
+        let target = unsafe { &mut *(l_param as *mut Option<*mut c_void>) };
+        if unsafe { IsWindowVisible(hwnd) } == 0 {
+            return 1;
+        }
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        if len <= 0 {
+            return 1;
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let read = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        if read <= 0 {
+            return 1;
+        }
+        let title = String::from_utf16_lossy(&buf[..read as usize]).to_lowercase();
+        if title.contains("m1plus") {
+            *target = Some(hwnd);
+            return 0;
+        }
+        1
+    }
+
+    let mut found: Option<*mut c_void> = None;
+    unsafe {
+        EnumWindows(enum_cb, &mut found as *mut _ as isize);
+    }
+
+    let hwnd = found.ok_or_else(|| {
+        tr_en(
+            "M1plus penceresi bulunamadı.",
+            "M1plus window was not found.",
+        )
+        .to_string()
+    })?;
+
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+        let mut msg = std::mem::zeroed::<Msg>();
+        let _ = PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0);
+    }
+    std::thread::sleep(Duration::from_millis(60));
+
+    let inputs = [
+        Input {
+            r#type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeyboardInput {
+                    w_vk: VK_G,
+                    w_scan: 0,
+                    dw_flags: 0,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        },
+        Input {
+            r#type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeyboardInput {
+                    w_vk: VK_G,
+                    w_scan: 0,
+                    dw_flags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        },
+    ];
+
+    let sent = unsafe { SendInput(2, inputs.as_ptr(), size_of::<Input>() as i32) };
+    if sent != 2 {
+        return Err(tr_en(
+            "'G' tuşu M1plus'a gönderilemedi.",
+            "Failed to send 'G' key to M1plus.",
+        )
+        .to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn send_key_g_to_m1plus() -> Result<(), String> {
+    Err(tr_en(
+        "Bu özellik yalnızca Windows'ta desteklenir.",
+        "This feature is only supported on Windows.",
+    )
+    .to_string())
 }
 
 /// Ölçü formundaki parça alanları: (Etiket, true = EN PANEL / false = BOY PANEL).

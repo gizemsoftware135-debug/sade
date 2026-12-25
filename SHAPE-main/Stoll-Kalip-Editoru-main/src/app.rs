@@ -5547,7 +5547,7 @@ fn show_side_menu(
                     if side_button(ui, tr_en("İleri Al", "Redo"), gray, edit) {
                         actions.push(AppAction::Redo);
                     }
-                    if side_button(ui, tr_en("Sol-Sağ İlmek (Tümü)", "Swap L-R (All)"), orange, edit) {
+                    if side_button(ui, tr_en("Tüm Elemanları Çevir", "Swap L-R (All)"), orange, edit) {
                         actions.push(AppAction::SwapLeftRightAll);
                     }
                     if side_button(
@@ -5558,7 +5558,7 @@ fn show_side_menu(
                     ) {
                         actions.push(AppAction::SelectAllElements);
                     }
-                    if side_button(ui, tr_en("Kapat", "Close"), gray, true) {
+                    if side_button(ui, tr_en("Kalıbı Kapat", "Close"), gray, true) {
                         actions.push(AppAction::Exit);
                     }
 
@@ -5609,7 +5609,7 @@ fn show_side_menu(
                             .data_mut(|d| d.insert_temp(egui::Id::new("beden_seti_acik"), true));
                     }
 
-                    // En alttaki "Ölçü" butonu: ilmek/may hesap formunu açar.
+                    // En alttaki "Ölçü Paneli" butonu: ilmek/may hesap formunu açar.
                     if side_button(ui, tr_en("Ölçü", "Measure"), blue, true) {
                         ui.ctx()
                             .data_mut(|d| d.insert_temp(egui::Id::new("olcu_formu_acik"), true));

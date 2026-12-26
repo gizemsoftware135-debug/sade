@@ -5658,7 +5658,7 @@ fn show_side_menu(
                     }
 
                     // En alttaki "Ölçü Paneli" butonu: ilmek/may hesap formunu açar.
-                    if side_button(ui, tr_en("Ölçü", "Measure"), blue, true) {
+                    if side_button(ui, tr_en("Ölçü Paneli", "Measure"), blue, true) {
                         ui.ctx()
                             .data_mut(|d| d.insert_temp(egui::Id::new("olcu_formu_acik"), true));
                     }

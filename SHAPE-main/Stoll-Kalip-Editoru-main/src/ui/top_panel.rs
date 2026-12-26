@@ -1,4 +1,4 @@
-﻿use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, Sense, Stroke, Ui};
+use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, Sense, Stroke, Ui};
 
 use stoll_kalip_editoru::catalog::StollCatalog;
 use stoll_kalip_editoru::i18n::{is_en, tr_en};
@@ -1689,8 +1689,8 @@ pub fn show_settings_popover(
                                         ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(tr_en(
-                                                    "Reglan M (Doubling) için 1'li / 2'li / 3'lü jakar kırma, rapor en katı, kaydırma, kenar boşluğu, eşit yayma ve İlmek Uzunluğu (NP) özel isim desteği sağlar.",
-                                                    "Enables 1/2/3 jacquard racking, repeat multiple, shift, edge margins, even spreading for Narrowing M (Doubling), and custom Stitch Length (NP) names.",
+                                                    "Reglan M (Doubling) için 1-14 jakar kırma, rapor en katı, kaydırma, kenar boşluğu, eşit yayma ve İlmek Uzunluğu (NP) özel isim desteği sağlar.",
+                                                    "Enables 1-14 jacquard racking, repeat multiple, shift, edge margins, even spreading for Narrowing M (Doubling), and custom Stitch Length (NP) names.",
                                                 ))
                                                 .font(regular_font(10.0))
                                                 .color(colors::TEXT_SECONDARY),

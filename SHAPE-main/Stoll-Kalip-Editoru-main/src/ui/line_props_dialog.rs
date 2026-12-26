@@ -1946,6 +1946,31 @@ impl LinePropsDialogState {
                                         });
                                         ui.end_row();
 
+                                        // Kaç may sırasında yapılacak (Böl düğmesi bunu kullanır)
+                                        ui.label(
+                                            egui::RichText::new(tr_en("Sıra (may):", "Rows:"))
+                                                .font(regular_font(10.5)),
+                                        );
+                                        let rows_id = ui.id().with((
+                                            "lp_split_rows",
+                                            self.working.guid_id.as_str(),
+                                            self.working.rows,
+                                        ));
+                                        let mut split_rows: i32 = ui
+                                            .data(|d| d.get_temp(rows_id))
+                                            .unwrap_or(self.working.rows.max(1));
+                                        if ui
+                                            .add_sized(
+                                                vec2(40.0, 20.0),
+                                                egui::DragValue::new(&mut split_rows).speed(0.1),
+                                            )
+                                            .changed()
+                                        {
+                                            split_rows = split_rows.clamp(1, 9999);
+                                            ui.data_mut(|d| d.insert_temp(rows_id, split_rows));
+                                        }
+                                        ui.end_row();
+
                                         // Her seferde kaç iğne kırılacak: 24 iğne, 6 => 4 x 6
                                         ui.label(
                                             egui::RichText::new(tr_en("Her seferde:", "Per step:"))
@@ -1953,35 +1978,40 @@ impl LinePropsDialogState {
                                         );
                                         ui.horizontal(|ui| {
                                             let total = self.working.stitches.abs();
-                                            let id = ui.id().with("lp_split_n");
+                                            // Kutu her zaman bu çizginin şu anki değerinden başlar (eski yazılan sayı kalmaz)
+                                            let id = ui.id().with((
+                                                "lp_split_n",
+                                                self.working.guid_id.as_str(),
+                                                self.working.step_x,
+                                                self.working.step_factor,
+                                            ));
                                             let current = self.working.step_x.abs();
                                             let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
-                                            ui.add_sized(
-                                                vec2(40.0, 20.0),
-                                                egui::DragValue::new(&mut n).speed(0.1),
-                                            );
+                                            let n_changed = ui
+                                                .add_sized(
+                                                    vec2(40.0, 20.0),
+                                                    egui::DragValue::new(&mut n).speed(0.1),
+                                                )
+                                                .changed();
                                             n = n.clamp(1, total.max(1));
-                                            ui.data_mut(|d| d.insert_temp(id, n));
+                                            if n_changed {
+                                                ui.data_mut(|d| d.insert_temp(id, n));
+                                            }
                                             let ok = !self.working.is_curve() && total > 0 && total % n == 0;
                                             let text = if ok {
-                                                format!("{} {} x {}", tr_en("Böl:", "Split:"), total / n, n)
+                                                format!("{} {} x {} / {} may", tr_en("Böl:", "Split:"), total / n, n, split_rows)
                                             } else {
                                                 tr_en("Tam bölünmüyor", "Not divisible").to_string()
                                             };
                                             if ui.add_enabled(ok, egui::Button::new(text)).clicked() {
                                                 let factor = total / n;
-                                                let rows = self.working.rows;
                                                 self.working.step_x = n * self.working.stitches.signum();
                                                 self.working.step_factor = factor;
                                                 self.working.rest_x = 0;
-                                                if rows >= factor {
-                                                    self.working.step_y = rows / factor;
-                                                    self.working.rest_y = rows % factor;
-                                                } else {
-                                                    self.working.step_y = 1;
-                                                    self.working.rest_y = 0;
-                                                    self.working.rows = factor;
-                                                }
+                                                // sıra < tur ise step_y = 0: turlar aynı sırada (deneme)
+                                                self.working.step_y = split_rows / factor;
+                                                self.working.rest_y = split_rows % factor;
+                                                self.working.rows = split_rows;
                                                 dbl.racking = DoublingRacking::Auto1;
                                             }
                                         });

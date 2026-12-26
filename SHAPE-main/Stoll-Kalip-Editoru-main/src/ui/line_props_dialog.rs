@@ -2017,6 +2017,16 @@ impl LinePropsDialogState {
                                         });
                                         ui.end_row();
 
+                                        // Üretilmiş .sin dosyasında turları tek sıraya toplar
+                                        ui.label("");
+                                        if ui
+                                            .button(tr_en("Sintral'de 1 sıraya topla…", "Merge into 1 row (.sin)…"))
+                                            .clicked()
+                                        {
+                                            sintral_merge_dialog();
+                                        }
+                                        ui.end_row();
+
                                         ui.allocate_ui(vec2(118.0, 20.0), |ui| {
                                             ui.label(
                                                 egui::RichText::new(tr_en("Rapor en katı:", "Repeat multiple:"))
@@ -5513,6 +5523,44 @@ fn format_fade_out_summary(line: &LineSegment) -> String {
         (false, true) => tr_en("Modül", "Mod").to_string(),
         (false, false) => String::new(),
     }
+}
+
+/// `.sin` seçtirir, yanındaki `.jac` ile eksiltme turlarını tek may sırasında toplar.
+fn sintral_merge_dialog() {
+    let _topmost_guard = stoll_kalip_editoru::catalog::suspend_topmost_for_native_dialog();
+    let Some(sin) = rfd::FileDialog::new()
+        .add_filter("Sintral", &["sin"])
+        .pick_file()
+    else {
+        return;
+    };
+    let jac = crate::ui::sin_merge::find_jac(&sin).or_else(|| {
+        rfd::FileDialog::new()
+            .add_filter("Jakar", &["jac"])
+            .pick_file()
+    });
+    let Some(jac) = jac else { return };
+    let (level, msg) = match crate::ui::sin_merge::merge_files(&sin, &jac) {
+        Ok(r) => (
+            rfd::MessageLevel::Info,
+            format!(
+                "{} {} {}\n{}",
+                r.rounds,
+                tr_en("tur birleştirildi, grup:", "rounds merged, groups:"),
+                r.groups,
+                tr_en(
+                    "Yedekler .orijinal uzantısıyla alındı. Makineden önce Sintral kontrolü yapın.",
+                    "Backups saved as .orijinal. Run the Sintral check before knitting."
+                )
+            ),
+        ),
+        Err(e) => (rfd::MessageLevel::Error, e),
+    };
+    rfd::MessageDialog::new()
+        .set_level(level)
+        .set_title(tr_en("1 sıraya topla", "Merge into 1 row"))
+        .set_description(msg)
+        .show();
 }
 
 fn apply_ref_paste_to_line(dst: &mut LineSegment, src: &LineSegment, kind: RefPasteKind) {

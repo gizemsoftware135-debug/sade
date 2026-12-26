@@ -93,6 +93,36 @@ impl CaptureSequence {
     }
 }
 
+/// "Kapat + M1plus G" seçildiyse true olur; program kapanırken G tuşu gönderilir.
+static KAPANISTA_M1_G: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Gizli bir PowerShell başlatır: bu program kapanınca m1.exe (M1plus)
+/// penceresini öne getirir ve G tuşuna basar.
+fn m1plus_g_tusu_gonder() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let betik = format!(
+            "$ErrorActionPreference='SilentlyContinue'; \
+             Wait-Process -Id {} -Timeout 20; \
+             Start-Sleep -Milliseconds 800; \
+             $m = Get-Process -Name 'm1' | Where-Object {{ $_.MainWindowHandle -ne 0 }} | \
+                  Select-Object -First 1; \
+             if ($m) {{ $w = New-Object -ComObject WScript.Shell; \
+                 if ($w.AppActivate($m.Id)) {{ Start-Sleep -Milliseconds 300; $w.SendKeys('g') }} }}",
+            std::process::id()
+        );
+
+        let _ = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command"])
+            .arg(betik)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+}
+
 static NEXT_DOC_SLOT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn alloc_doc_slot_id() -> u64 {
@@ -5558,9 +5588,27 @@ fn show_side_menu(
                     ) {
                         actions.push(AppAction::SelectAllElements);
                     }
+                    // "Kalıbı Kapat" tıklanınca altında 2 seçenek açılır.
+                    let kapat_id = ui.make_persistent_id("kalibi_kapat_secenekleri");
+                    let mut kapat_acik = ui.data(|d| d.get_temp::<bool>(kapat_id)).unwrap_or(false);
                     if side_button(ui, tr_en("Kalıbı Kapat", "Close"), gray, true) {
-                        actions.push(AppAction::Exit);
+                        kapat_acik = !kapat_acik;
                     }
+                    if kapat_acik {
+                        // 1) Orijinal kapatma
+                        if side_button(ui, tr_en("1) Kapat", "1) Close"), gray, true) {
+                            KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+                            kapat_acik = false;
+                            actions.push(AppAction::Exit);
+                        }
+                        // 2) Kapat ve M1plus içinde G tuşuna bas
+                        if side_button(ui, tr_en("2) Kapat + M1plus G", "2) Close + M1plus G"), teal, true) {
+                            KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
+                            kapat_acik = false;
+                            actions.push(AppAction::Exit);
+                        }
+                    }
+                    ui.data_mut(|d| d.insert_temp(kapat_id, kapat_acik));
 
                     ui.separator();
                     // Üst menüdeki "Dil / Language" seçiminin aynısı.
@@ -6478,6 +6526,10 @@ impl eframe::App for KalipEditorApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.persist_window_settings_now();
+        // "Kapat + M1plus G" seçildiyse kapanırken G tuşunu gönder.
+        if KAPANISTA_M1_G.load(std::sync::atomic::Ordering::Relaxed) {
+            m1plus_g_tusu_gonder();
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -6502,6 +6554,14 @@ impl eframe::App for KalipEditorApp {
         // Run any deferred Save/Close/Exit action now that focused TextEdit widgets have flushed on `lost_focus()`.
         if let Some(deferred) = self.pending_after_focus_flush.take() {
             self.execute_actions_now(ctx, vec![deferred]);
+        }
+
+        // Kaydetme sorusunda "İptal" denirse G isteği de iptal edilir.
+        if !self.allow_close
+            && self.state.pending_dirty_action.is_none()
+            && self.pending_after_focus_flush.is_none()
+        {
+            KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Intercept OS window close when document has unsaved edits (flush active grid & focused inputs first!)

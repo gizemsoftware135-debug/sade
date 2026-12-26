@@ -172,6 +172,35 @@ pub enum DoublingRacking {
     Jacquard2 = 2,
     Jacquard3 = 3,
     Jacquard4 = 4,
+    Jacquard5 = 5,
+    Jacquard6 = 6,
+    Jacquard7 = 7,
+    Jacquard8 = 8,
+    Jacquard9 = 9,
+    Jacquard10 = 10,
+    Jacquard11 = 11,
+    Jacquard12 = 12,
+    Jacquard13 = 13,
+    Jacquard14 = 14,
+}
+
+impl DoublingRacking {
+    pub const ALL: [DoublingRacking; 14] = [
+        Self::Auto1,
+        Self::Jacquard2,
+        Self::Jacquard3,
+        Self::Jacquard4,
+        Self::Jacquard5,
+        Self::Jacquard6,
+        Self::Jacquard7,
+        Self::Jacquard8,
+        Self::Jacquard9,
+        Self::Jacquard10,
+        Self::Jacquard11,
+        Self::Jacquard12,
+        Self::Jacquard13,
+        Self::Jacquard14,
+    ];
 }
 
 /// Per-line doubling repeat width multiple (`Rapor en katı`) stored inside `NarrowingProps::stitch_count`.
@@ -185,7 +214,7 @@ pub enum DoublingMultiple {
 }
 
 /// Per-line Advanced Doubling settings encoded into the unused `AnzahlMaschen` field
-/// (`1` = default Stoll behavior; `10..=233` = bijective `(racking, multiple, center_out, shift)`).
+/// (`1` = default Stoll behavior; `10..=793` = bijective `(racking, multiple, center_out, shift)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DoublingSettings {
     pub racking: DoublingRacking,
@@ -220,12 +249,13 @@ impl DoublingSettings {
         self.is_original_stoll()
     }
 
-    /// Encode into `u8`-safe range `10..=233` (bijective over all 224 combinations).
+    /// Encode into `10..=793` (bijective over all 784 combinations).
+    /// `10..=233` is identical to the old 1..4 jacquard encoding.
     /// Untouched Stoll lines stay `0`/`1` until modified with the Doubling Add-on active,
     /// so `center_out = false` (`13` for `Auto1, Auto, shift=0`) selects constant uniform pitch
     /// rather than falling back to legacy Stoll placement.
     pub fn encode_to_stitch_count(self) -> i32 {
-        let r_idx = (self.racking as i32) - 1; // 0..=3
+        let r_idx = (self.racking as i32) - 1; // 0..=13
         let m_idx = self.multiple as i32; // 0..=3
         let c_bit = if self.center_out { 1 } else { 0 }; // 0..=1
         let s_idx = (self.shift.clamp(-3, 3) + 3) as i32; // 0..=6
@@ -233,7 +263,7 @@ impl DoublingSettings {
     }
 
     pub fn decode_from_stitch_count(val: i32) -> Self {
-        if !(10..=233).contains(&val) {
+        if !(10..=793).contains(&val) {
             return Self {
                 racking: DoublingRacking::Auto1,
                 multiple: DoublingMultiple::Auto,
@@ -248,12 +278,9 @@ impl DoublingSettings {
         v >>= 1;
         let m_idx = v & 3;
         let r_idx = v >> 2;
-        let racking = match r_idx {
-            0 => DoublingRacking::Auto1,
-            1 => DoublingRacking::Jacquard2,
-            2 => DoublingRacking::Jacquard3,
-            3 => DoublingRacking::Jacquard4,
-            _ => return Self::default(),
+        let racking = match DoublingRacking::ALL.get(r_idx as usize) {
+            Some(&r) => r,
+            None => return Self::default(),
         };
         let multiple = match m_idx {
             0 => DoublingMultiple::Auto,
@@ -591,15 +618,10 @@ mod tests {
         assert_eq!(DoublingSettings::decode_from_stitch_count(1), orig_stoll);
         assert_eq!(DoublingSettings::decode_from_stitch_count(0), orig_stoll);
         assert_eq!(DoublingSettings::decode_from_stitch_count(9), orig_stoll);
-        assert_eq!(DoublingSettings::decode_from_stitch_count(234), orig_stoll);
+        assert_eq!(DoublingSettings::decode_from_stitch_count(794), orig_stoll);
 
         let mut seen = std::collections::HashSet::new();
-        for &racking in &[
-            DoublingRacking::Auto1,
-            DoublingRacking::Jacquard2,
-            DoublingRacking::Jacquard3,
-            DoublingRacking::Jacquard4,
-        ] {
+        for &racking in &DoublingRacking::ALL {
             for &multiple in &[
                 DoublingMultiple::Auto,
                 DoublingMultiple::Odd,

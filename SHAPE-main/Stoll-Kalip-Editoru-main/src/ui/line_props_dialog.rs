@@ -1977,43 +1977,54 @@ impl LinePropsDialogState {
                                                 .font(regular_font(10.5)),
                                         );
                                         ui.horizontal(|ui| {
-                                            let total = self.working.stitches.abs();
-                                            // Kutu her zaman bu çizginin şu anki değerinden başlar (eski yazılan sayı kalmaz)
-                                            let id = ui.id().with((
-                                                "lp_split_n",
-                                                self.working.guid_id.as_str(),
-                                                self.working.step_x,
-                                                self.working.step_factor,
-                                            ));
-                                            let current = self.working.step_x.abs();
-                                            let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
-                                            let n_changed = ui
-                                                .add_sized(
-                                                    vec2(40.0, 20.0),
-                                                    egui::DragValue::new(&mut n).speed(0.1),
-                                                )
-                                                .changed();
-                                            n = n.clamp(1, total.max(1));
-                                            if n_changed {
-                                                ui.data_mut(|d| d.insert_temp(id, n));
-                                            }
-                                            let ok = !self.working.is_curve() && total > 0 && total % n == 0;
-                                            let text = if ok {
-                                                format!("{} {} x {} / {} may", tr_en("Böl:", "Split:"), total / n, n, split_rows)
-                                            } else {
-                                                tr_en("Tam bölünmüyor", "Not divisible").to_string()
-                                            };
-                                            if ui.add_enabled(ok, egui::Button::new(text)).clicked() {
-                                                let factor = total / n;
-                                                self.working.step_x = n * self.working.stitches.signum();
-                                                self.working.step_factor = factor;
-                                                self.working.rest_x = 0;
-                                                // sıra < tur ise step_y = 0: turlar aynı sırada (deneme)
-                                                self.working.step_y = split_rows / factor;
-                                                self.working.rest_y = split_rows % factor;
-                                                self.working.rows = split_rows;
-                                                dbl.racking = DoublingRacking::Auto1;
-                                            }
+                                         let total = self.working.stitches.abs();
+let rack_count = (dbl.racking as i32).max(1);
+let id = ui.id().with((
+    "lp_split_n",
+    self.working.guid_id.as_str(),
+    self.working.step_x,
+    self.working.step_factor,
+));
+let current = self.working.step_x.abs();
+let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
+let n_changed = ui
+    .add_sized(
+        vec2(40.0, 20.0),
+        egui::DragValue::new(&mut n).speed(0.1),
+    )
+    .changed();
+n = n.clamp(1, total.max(1));
+if n_changed {
+    ui.data_mut(|d| d.insert_temp(id, n));
+}
+
+// Hem `n` hem `jakar kırma` sayısına tam bölünme kontrolü
+let unit = n.saturating_mul(rack_count);
+let ok = !self.working.is_curve() && total > 0 && unit > 0 && total % unit == 0;
+let factor = if ok { total / n } else { 0 };
+let text = if ok {
+    format!(
+        "{} {} x {} (J{}) / {} may",
+        tr_en("Böl:", "Split:"),
+        factor,
+        n,
+        rack_count,
+        split_rows
+    )
+} else {
+    tr_en("Tam bölünmüyor", "Not divisible").to_string()
+};
+if ui.add_enabled(ok, egui::Button::new(text)).clicked() {
+    self.working.step_x = n * self.working.stitches.signum();
+    self.working.step_factor = factor;
+    self.working.rest_x = 0;
+    // sıra < tur ise step_y = 0: turlar aynı sırada (deneme)
+    self.working.step_y = split_rows / factor;
+    self.working.rest_y = split_rows % factor;
+    self.working.rows = split_rows;
+    // dbl.racking'i sıfırlama; seçili jakar kırma korunur
+}
+
                                         });
                                         ui.end_row();
 

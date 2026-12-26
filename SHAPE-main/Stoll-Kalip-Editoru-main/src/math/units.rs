@@ -434,6 +434,13 @@ pub fn apply_stufung_for_directives(
                     .any(|m| m.fair_isle_status == 1 || m.fair_isle_status == 2)
             }));
     if is_multistage {
+        // Kullanıcının böldüğü çizgi (ör. 24 = 4 x 6) tutarlıysa 1 x 24 yapma.
+        if line.step_factor > 1
+            && line.stitches == line.step_x * line.step_factor + line.rest_x
+            && line.rows == line.step_y * line.step_factor + line.rest_y
+        {
+            return;
+        }
         calculate_and_set_stufung(line, 0, 0);
         return;
     }

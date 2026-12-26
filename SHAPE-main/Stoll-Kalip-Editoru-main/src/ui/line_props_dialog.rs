@@ -1268,7 +1268,7 @@ impl LinePropsDialogState {
                                 m.fair_isle_status = 0;
                             }
                         }
-                        if (10..=233).contains(&nar.stitch_count) {
+                        if (10..=793).contains(&nar.stitch_count) {
                             nar.stitch_count = 1;
                         }
                     }
@@ -1293,7 +1293,7 @@ impl LinePropsDialogState {
                             m.fair_isle_status = 1;
                         }
                         if self.doubling_addon_active.unwrap_or(false)
-                            && !(10..=233).contains(&nar.stitch_count)
+                            && !(10..=793).contains(&nar.stitch_count)
                         {
                             nar.stitch_count = self.default_doubling_code;
                         }
@@ -1852,7 +1852,7 @@ impl LinePropsDialogState {
                                     DoublingMultiple, DoublingRacking, DoublingSettings,
                                 };
                                 let mut dbl = if !addon_active
-                                    && !(10..=233).contains(&props.stitch_count)
+                                    && !(10..=793).contains(&props.stitch_count)
                                 {
                                     DoublingSettings {
                                         racking: DoublingRacking::Auto1,
@@ -1880,51 +1880,22 @@ impl LinePropsDialogState {
                                                     .font(regular_font(10.5)),
                                             );
                                         });
-                                        let rack_lbl = match dbl.racking {
-                                            DoublingRacking::Auto1 => tr_en("Otomatik (1'li)", "Auto (1)"),
-                                            DoublingRacking::Jacquard2 => tr_en("2'li (adet/2)", "2 (count/2)"),
-                                            DoublingRacking::Jacquard3 => tr_en("3'lü (adet/3)", "3 (count/3)"),
-                                            DoublingRacking::Jacquard4 => tr_en("4'lü (adet/4)", "4 (count/4)"),
-                                        };
-                                        let rack_resp = win32_combo_scope(ui, |ui| {
-                                            egui::ComboBox::from_id_salt("lp_dbl_racking")
-                                                .width(126.0)
-                                                .selected_text(rack_lbl)
-                                                .show_ui(ui, |ui| {
-                                                    ui.selectable_value(
-                                                        &mut dbl.racking,
-                                                        DoublingRacking::Auto1,
-                                                        tr_en("Otomatik (1'li)", "Auto (1)"),
-                                                    );
-                                                    ui.selectable_value(
-                                                        &mut dbl.racking,
-                                                        DoublingRacking::Jacquard2,
-                                                        tr_en("2'li (adet/2)", "2 (count/2)"),
-                                                    );
-                                                    ui.selectable_value(
-                                                        &mut dbl.racking,
-                                                        DoublingRacking::Jacquard3,
-                                                        tr_en("3'lü (adet/3)", "3 (count/3)"),
-                                                    );
-                                                    ui.selectable_value(
-                                                        &mut dbl.racking,
-                                                        DoublingRacking::Jacquard4,
-                                                        tr_en("4'lü (adet/4)", "4 (count/4)"),
-                                                    );
-                                                })
-                                                .response
-                                        });
-                                        cycle_combo_on_wheel(
-                                            ui,
-                                            &rack_resp,
-                                            &mut dbl.racking,
-                                            &[
-                                                DoublingRacking::Auto1,
-                                                DoublingRacking::Jacquard2,
-                                                DoublingRacking::Jacquard3,
-                                                DoublingRacking::Jacquard4,
-                                            ],
-                                        );
+                                        // Jakar kırma: 1..=14 (yaz, sürükle veya fare tekeri)
+                                        let mut jakar = dbl.racking as i32;
+                                        let rack_resp = ui
+                                            .add_sized(
+                                                vec2(126.0, 20.0),
+                                                egui::DragValue::new(&mut jakar).speed(0.1),
+                                            )
+                                            .on_hover_text(tr_en(
+                                                "1-14 arası yazın. Eksiltme sayısı bu sayının katı olmalı.",
+                                                "Type 1-14. The decrease count must be a multiple of it.",
+                                            ));
+                                        if rack_resp.changed() {
+                                            dbl.racking =
+                                                DoublingRacking::ALL[(jakar.clamp(1, 14) - 1) as usize];
+                                        }
+                                        cycle_combo_on_wheel(ui, &rack_resp, &mut dbl.racking, &DoublingRacking::ALL);
                                         ui.end_row();
 
                                         ui.allocate_ui(vec2(118.0, 20.0), |ui| {
@@ -2114,7 +2085,7 @@ impl LinePropsDialogState {
                                     if (margin_l, margin_r) != prev_margins
                                         || seq_rs != prev_seq_rs
                                     {
-                                        if !(10..=233).contains(&props.stitch_count) {
+                                        if !(10..=793).contains(&props.stitch_count) {
                                             props.stitch_count = dbl.encode_to_stitch_count();
                                         }
                                         let packed = DoublingSettings::pack_margins_and_seq(
@@ -2250,7 +2221,7 @@ impl LinePropsDialogState {
                                 && is_multi
                                 && addon_active
                             {
-                                if !(10..=233).contains(&props.stitch_count) {
+                                if !(10..=793).contains(&props.stitch_count) {
                                     props.stitch_count = self.default_doubling_code;
                                 }
                                 if self.default_doubling_seq {
@@ -2325,7 +2296,7 @@ impl LinePropsDialogState {
                 if self.working.function == LineFunction::NarrowingMulti {
                     self.working.function = LineFunction::Narrowing;
                 }
-                if (10..=233).contains(&props.stitch_count) {
+                if (10..=793).contains(&props.stitch_count) {
                     props.stitch_count = 1;
                 }
             }
@@ -2877,7 +2848,7 @@ impl LinePropsDialogState {
                             paint_icon(ui.painter(), ir, IconKind::HorizontalArrow, true);
                             let packed_doubling_off = stoll_kalip_editoru::math::is_doubling_line(&self.working)
                                 && props.offset_x > 0
-                                && self.working.narrowing.as_ref().is_some_and(|n| (10..=233).contains(&n.stitch_count));
+                                && self.working.narrowing.as_ref().is_some_and(|n| (10..=793).contains(&n.stitch_count));
                             if packed_doubling_off {
                                 let mut display_zero = 0i32;
                                 ui.add_enabled_ui(false, |ui| {

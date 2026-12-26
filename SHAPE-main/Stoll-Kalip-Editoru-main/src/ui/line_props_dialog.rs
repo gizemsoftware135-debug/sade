@@ -1880,22 +1880,52 @@ impl LinePropsDialogState {
                                                     .font(regular_font(10.5)),
                                             );
                                         });
-                                        // Jakar kırma: 1..=14 (yaz, sürükle veya fare tekeri)
-                                        let mut jakar = dbl.racking as i32;
-                                        let rack_resp = ui
-                                            .add_sized(
-                                                vec2(126.0, 20.0),
-                                                egui::DragValue::new(&mut jakar).speed(0.1),
-                                            )
-                                            .on_hover_text(tr_en(
-                                                "1-14 arası yazın. Eksiltme sayısı bu sayının katı olmalı.",
-                                                "Type 1-14. The decrease count must be a multiple of it.",
-                                            ));
-                                        if rack_resp.changed() {
-                                            dbl.racking =
-                                                DoublingRacking::ALL[(jakar.clamp(1, 14) - 1) as usize];
-                                        }
-                                        cycle_combo_on_wheel(ui, &rack_resp, &mut dbl.racking, &DoublingRacking::ALL);
+                                        // Jakar kırma: orijinal liste (1-4) + kendi sayın (1..=14)
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 4.0;
+                                            let labels = [
+                                                tr_en("Otomatik (1'li)", "Auto (1)"),
+                                                tr_en("2'li (adet/2)", "2 (count/2)"),
+                                                tr_en("3'lü (adet/3)", "3 (count/3)"),
+                                                tr_en("4'lü (adet/4)", "4 (count/4)"),
+                                            ];
+                                            let idx = dbl.racking as usize - 1;
+                                            let rack_lbl = match labels.get(idx) {
+                                                Some(l) => l.to_string(),
+                                                None => format!("{} {}", tr_en("Özel:", "Custom:"), idx + 1),
+                                            };
+                                            let rack_resp = win32_combo_scope(ui, |ui| {
+                                                egui::ComboBox::from_id_salt("lp_dbl_racking")
+                                                    .width(82.0)
+                                                    .selected_text(rack_lbl)
+                                                    .show_ui(ui, |ui| {
+                                                        for (n, label) in labels.iter().enumerate() {
+                                                            ui.selectable_value(
+                                                                &mut dbl.racking,
+                                                                DoublingRacking::ALL[n],
+                                                                label.to_string(),
+                                                            );
+                                                        }
+                                                    })
+                                                    .response
+                                            });
+                                            cycle_combo_on_wheel(ui, &rack_resp, &mut dbl.racking, &DoublingRacking::ALL);
+
+                                            let mut jakar = dbl.racking as i32;
+                                            let num_resp = ui
+                                                .add_sized(
+                                                    vec2(40.0, 20.0),
+                                                    egui::DragValue::new(&mut jakar).speed(0.1),
+                                                )
+                                                .on_hover_text(tr_en(
+                                                    "Kendi sayınız (1-14). Eksiltme sayısı bunun katı olmalı.",
+                                                    "Custom value (1-14). The decrease count must be a multiple of it.",
+                                                ));
+                                            if num_resp.changed() {
+                                                dbl.racking =
+                                                    DoublingRacking::ALL[(jakar.clamp(1, 14) - 1) as usize];
+                                            }
+                                        });
                                         ui.end_row();
 
                                         ui.allocate_ui(vec2(118.0, 20.0), |ui| {

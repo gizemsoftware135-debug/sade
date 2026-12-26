@@ -287,6 +287,12 @@ impl LinePropsDialogState {
             .get(req.elem_idx)
             .map(|e| e.mirrored)
             .unwrap_or(false);
+        if self.working.step_factor > 1
+            && self.working.function == LineFunction::NarrowingMulti
+            && !self.working.is_curve()
+        {
+            stoll_kalip_editoru::math::units::recalc_line_from_steps(&mut self.working, &doc.header);
+        }
         if let Some(el) = doc.elements.get_mut(req.elem_idx) {
             if let Some(target) = el.lines_mut(req.side).get_mut(req.line_idx) {
                 *target = self.working.clone();
@@ -313,7 +319,19 @@ impl LinePropsDialogState {
                     left_line.change_attrib = self.working.change_attrib;
                     left_line.with_bind_off = self.working.with_bind_off;
                     left_line.connection_points = self.working.connection_points.clone();
-                    if self.working.function == LineFunction::NarrowingMulti && !self.working.is_curve() {
+                    if self.working.function == LineFunction::NarrowingMulti
+                        && !self.working.is_curve()
+                        && self.working.step_factor > 1
+                    {
+                        let sign = left_line.stitches.signum();
+                        left_line.step_x = self.working.step_x.abs() * sign;
+                        left_line.step_y = self.working.step_y;
+                        left_line.step_factor = self.working.step_factor;
+                        left_line.rest_x = self.working.rest_x.abs() * sign;
+                        left_line.rest_y = self.working.rest_y;
+                        left_line.rows = self.working.rows;
+                        left_line.height_mm = self.working.height_mm;
+                    } else if self.working.function == LineFunction::NarrowingMulti && !self.working.is_curve() {
                         left_line.step_x = left_line.stitches;
                         left_line.step_y = left_line.rows;
                         left_line.step_factor = 1;
@@ -1924,6 +1942,47 @@ impl LinePropsDialogState {
                                             if num_resp.changed() {
                                                 dbl.racking =
                                                     DoublingRacking::ALL[(jakar.clamp(1, 14) - 1) as usize];
+                                            }
+                                        });
+                                        ui.end_row();
+
+                                        // Her seferde kaç iğne kırılacak: 24 iğne, 6 => 4 x 6
+                                        ui.label(
+                                            egui::RichText::new(tr_en("Her seferde:", "Per step:"))
+                                                .font(regular_font(10.5)),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            let total = self.working.stitches.abs();
+                                            let id = ui.id().with("lp_split_n");
+                                            let current = self.working.step_x.abs();
+                                            let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
+                                            ui.add_sized(
+                                                vec2(40.0, 20.0),
+                                                egui::DragValue::new(&mut n).speed(0.1),
+                                            );
+                                            n = n.clamp(1, total.max(1));
+                                            ui.data_mut(|d| d.insert_temp(id, n));
+                                            let ok = !self.working.is_curve() && total > 0 && total % n == 0;
+                                            let text = if ok {
+                                                format!("{} {} x {}", tr_en("Böl:", "Split:"), total / n, n)
+                                            } else {
+                                                tr_en("Tam bölünmüyor", "Not divisible").to_string()
+                                            };
+                                            if ui.add_enabled(ok, egui::Button::new(text)).clicked() {
+                                                let factor = total / n;
+                                                let rows = self.working.rows;
+                                                self.working.step_x = n * self.working.stitches.signum();
+                                                self.working.step_factor = factor;
+                                                self.working.rest_x = 0;
+                                                if rows >= factor {
+                                                    self.working.step_y = rows / factor;
+                                                    self.working.rest_y = rows % factor;
+                                                } else {
+                                                    self.working.step_y = 1;
+                                                    self.working.rest_y = 0;
+                                                    self.working.rows = factor;
+                                                }
+                                                dbl.racking = DoublingRacking::Auto1;
                                             }
                                         });
                                         ui.end_row();

@@ -1,114 +1,11 @@
-//! Üretilen Sintral (.sin) eksiltme turlarını tek may sırasında toplar.
-//! Seçilen klasör izlenir; yalnızca Böl ile verilen tur sayısı ve en büyük kırma
-//! birebir tutuyorsa dosya değiştirilir. Asıl dosyalar `.orijinal` olarak saklanır.
+//! Sintral (.sin) eksiltme turlarını tek may sırasında toplar.
+//! Yalnızca tur sayısı ve en büyük kırma çizgiyle birebir tutuyorsa dosya değiştirilir.
+//! Asıl dosyalar `.orijinal` olarak saklanır.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Once;
-use std::time::{Duration, SystemTime};
 
-const NOTHING: &str = "eslesen-tur-yok";
-
-#[derive(Clone, Default)]
-pub struct Settings {
-    pub enabled: bool,
-    pub folder: String,
-    pub rounds: u32,
-    pub width: u32,
-}
-
-fn settings_path() -> PathBuf {
-    std::env::current_exe()
-        .unwrap_or_default()
-        .with_file_name("sira_topla.txt")
-}
-
-pub fn load_settings() -> Settings {
-    let text = std::fs::read_to_string(settings_path()).unwrap_or_default();
-    let mut l = text.lines();
-    Settings {
-        enabled: l.next() == Some("1"),
-        folder: l.next().unwrap_or("").to_string(),
-        rounds: l.next().and_then(|v| v.parse().ok()).unwrap_or(0),
-        width: l.next().and_then(|v| v.parse().ok()).unwrap_or(0),
-    }
-}
-
-pub fn save_settings(s: &Settings) {
-    let text = format!("{}\n{}\n{}\n{}\n", u8::from(s.enabled), s.folder, s.rounds, s.width);
-    if let Err(e) = std::fs::write(settings_path(), text) {
-        eprintln!("sira_topla.txt yazılamadı: {e}");
-    }
-}
-
-fn modified(p: &Path) -> Option<SystemTime> {
-    std::fs::metadata(p).ok()?.modified().ok()
-}
-
-/// Yazılması bitmiş (en az 3 saniyedir değişmeyen) dosya.
-fn settled(t: SystemTime) -> bool {
-    t.elapsed().is_ok_and(|d| d >= Duration::from_secs(3))
-}
-
-fn collect_sin(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for p in entries.flatten().map(|e| e.path()) {
-        if p.is_dir() && depth > 0 {
-            collect_sin(&p, depth - 1, out);
-        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sin")) {
-            out.push(p);
-        }
-    }
-}
-
-fn notify(level: rfd::MessageLevel, msg: String) {
-    rfd::MessageDialog::new()
-        .set_level(level)
-        .set_title("Sıraya toplama")
-        .set_description(msg)
-        .show();
-}
-
-/// Arka plan izleyicisini bir kez başlatır. Yalnızca açıldıktan sonra üretilen dosyalara bakar.
-pub fn ensure_watcher() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        std::thread::spawn(|| {
-            let mut since = SystemTime::now();
-            let mut seen: HashMap<PathBuf, SystemTime> = HashMap::new();
-            loop {
-                std::thread::sleep(Duration::from_secs(2));
-                let s = load_settings();
-                if !s.enabled || s.folder.is_empty() || s.rounds < 2 {
-                    since = SystemTime::now();
-                    continue;
-                }
-                let mut files = Vec::new();
-                collect_sin(Path::new(&s.folder), 2, &mut files);
-                for sin in files {
-                    let Some(t) = modified(&sin) else { continue };
-                    if t <= since || !settled(t) || seen.get(&sin) == Some(&t) {
-                        continue;
-                    }
-                    let Some(jac) = find_jac(&sin) else { continue };
-                    if !modified(&jac).is_some_and(settled) {
-                        continue;
-                    }
-                    let result = merge_files(&sin, &jac, s.rounds as usize, s.width);
-                    seen.insert(sin.clone(), modified(&sin).unwrap_or(t));
-                    match result {
-                        Ok(n) => notify(
-                            rfd::MessageLevel::Info,
-                            format!("{}\n{n} tur aynı sıraya toplandı.\nMakineden önce Sintral kontrolü yapın.", sin.display()),
-                        ),
-                        Err(e) if e == NOTHING => {}
-                        Err(e) => notify(rfd::MessageLevel::Error, format!("{}\n{e}", sin.display())),
-                    }
-                }
-            }
-        });
-    });
-}
+const NOTHING: &str = "Bu dosyada çizginin tur sayısı ve kırması ile eşleşen tur bulunamadı (zaten birleştirilmiş olabilir).";
 
 // Dosyalar bayt bayt korunsun diye her bayt tek karakter olarak okunur.
 fn read(p: &Path) -> Result<String, String> {

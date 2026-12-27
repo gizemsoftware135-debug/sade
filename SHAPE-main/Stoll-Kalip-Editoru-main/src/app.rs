@@ -302,6 +302,7 @@ impl KalipEditorApp {
         initial_paths: Vec<PathBuf>,
         startup_placement: Option<WindowPlacementPx>,
     ) -> Self {
+        crate::ui::sin_merge::ensure_watcher();
         configure_fonts(&cc.egui_ctx);
         let mut settings = UserSettings::load();
         stoll_kalip_editoru::doubling_addon::warm_m1_and_addon_cache_async(

@@ -1971,71 +1971,69 @@ impl LinePropsDialogState {
                                         }
                                         ui.end_row();
 
-                                        // Her seferde kaç iğne kırılacak: 24 iğne, 6 => 4 x 6
+                                        // toplam = azami jakar x doubling jakar x tur  (24 = 6 x 2 x 2)
                                         ui.label(
-                                            egui::RichText::new(tr_en("Her seferde:", "Per step:"))
+                                            egui::RichText::new(tr_en("Azami jakar:", "Max jacquard:"))
                                                 .font(regular_font(10.5)),
                                         );
                                         ui.horizontal(|ui| {
-                                         let total = self.working.stitches.abs();
-let rack_count = (dbl.racking as i32).max(1);
-let id = ui.id().with((
-    "lp_split_n",
-    self.working.guid_id.as_str(),
-    self.working.step_x,
-    self.working.step_factor,
-));
-let current = self.working.step_x.abs();
-let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
-let n_changed = ui
-    .add_sized(
-        vec2(40.0, 20.0),
-        egui::DragValue::new(&mut n).speed(0.1),
-    )
-    .changed();
-n = n.clamp(1, total.max(1));
-if n_changed {
-    ui.data_mut(|d| d.insert_temp(id, n));
-}
-
-// Hem `n` hem `jakar kırma` sayısına tam bölünme kontrolü
-let unit = n.saturating_mul(rack_count);
-let ok = !self.working.is_curve() && total > 0 && unit > 0 && total % unit == 0;
-let factor = if ok { total / n } else { 0 };
-let text = if ok {
-    format!(
-        "{} {} x {} (J{}) / {} may",
-        tr_en("Böl:", "Split:"),
-        factor,
-        n,
-        rack_count,
-        split_rows
-    )
-} else {
-    tr_en("Tam bölünmüyor", "Not divisible").to_string()
-};
-if ui.add_enabled(ok, egui::Button::new(text)).clicked() {
-    self.working.step_x = n * self.working.stitches.signum();
-    self.working.step_factor = factor;
-    self.working.rest_x = 0;
-    // sıra < tur ise step_y = 0: turlar aynı sırada (deneme)
-    self.working.step_y = split_rows / factor;
-    self.working.rest_y = split_rows % factor;
-    self.working.rows = split_rows;
-    // dbl.racking'i sıfırlama; seçili jakar kırma korunur
-}
-
+                                            let total = self.working.stitches.abs();
+                                            let jakar = dbl.racking as i32;
+                                            // Kutu her zaman bu çizginin şu anki değerinden başlar (eski yazılan sayı kalmaz)
+                                            let id = ui.id().with((
+                                                "lp_split_n",
+                                                self.working.guid_id.as_str(),
+                                                self.working.step_x,
+                                                self.working.step_factor,
+                                                jakar,
+                                            ));
+                                            let current = (self.working.step_x.abs() / jakar).max(1);
+                                            let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
+                                            let n_changed = ui
+                                                .add_sized(
+                                                    vec2(40.0, 20.0),
+                                                    egui::DragValue::new(&mut n).speed(0.1),
+                                                )
+                                                .changed();
+                                            n = n.clamp(1, total.max(1));
+                                            if n_changed {
+                                                ui.data_mut(|d| d.insert_temp(id, n));
+                                            }
+                                            // Bir turda kırılan iğne: 6 x 2 = 12
+                                            let width = n.saturating_mul(jakar);
+                                            let ok = !self.working.is_curve() && total > 0 && total % width == 0;
+                                            let text = if ok {
+                                                format!(
+                                                    "{} {} x {} / {} may",
+                                                    tr_en("Böl:", "Split:"),
+                                                    total / width,
+                                                    width,
+                                                    split_rows
+                                                )
+                                            } else {
+                                                format!("{total} / {width} {}", tr_en("tam değil", "not exact"))
+                                            };
+                                            let steps = (1..=n)
+                                                .map(|k| (k * jakar).to_string())
+                                                .collect::<Vec<_>>()
+                                                .join(", ");
+                                            let resp = ui
+                                                .add_enabled(ok, egui::Button::new(text))
+                                                .on_hover_text(format!(
+                                                    "{n} x {jakar} = {width}\n{}: {steps}",
+                                                    tr_en("Kırma sırası", "Racking steps")
+                                                ));
+                                            if resp.clicked() {
+                                                let factor = total / width;
+                                                self.working.step_x = width * self.working.stitches.signum();
+                                                self.working.step_factor = factor;
+                                                self.working.rest_x = 0;
+                                                // sıra < tur ise step_y = 0: turlar aynı sırada (deneme)
+                                                self.working.step_y = split_rows / factor;
+                                                self.working.rest_y = split_rows % factor;
+                                                self.working.rows = split_rows;
+                                            }
                                         });
-                                        ui.end_row();
-
-                                        // Üretilmiş .sin dosyasında turları tek sıraya toplar
-                                        ui.label("");
-                                        if ui
-                                            .button(tr_en("Sintral'de 1 sıraya topla…", "Merge into 1 row (.sin)…"))
-                                            .clicked()
-                                        {
-                                            sintral_merge_dialog();
-                                        }
                                         ui.end_row();
 
                                         ui.allocate_ui(vec2(118.0, 20.0), |ui| {
@@ -5534,44 +5532,6 @@ fn format_fade_out_summary(line: &LineSegment) -> String {
         (false, true) => tr_en("Modül", "Mod").to_string(),
         (false, false) => String::new(),
     }
-}
-
-/// `.sin` seçtirir, yanındaki `.jac` ile eksiltme turlarını tek may sırasında toplar.
-fn sintral_merge_dialog() {
-    let _topmost_guard = stoll_kalip_editoru::catalog::suspend_topmost_for_native_dialog();
-    let Some(sin) = rfd::FileDialog::new()
-        .add_filter("Sintral", &["sin"])
-        .pick_file()
-    else {
-        return;
-    };
-    let jac = crate::ui::sin_merge::find_jac(&sin).or_else(|| {
-        rfd::FileDialog::new()
-            .add_filter("Jakar", &["jac"])
-            .pick_file()
-    });
-    let Some(jac) = jac else { return };
-    let (level, msg) = match crate::ui::sin_merge::merge_files(&sin, &jac) {
-        Ok(r) => (
-            rfd::MessageLevel::Info,
-            format!(
-                "{} {} {}\n{}",
-                r.rounds,
-                tr_en("tur birleştirildi, grup:", "rounds merged, groups:"),
-                r.groups,
-                tr_en(
-                    "Yedekler .orijinal uzantısıyla alındı. Makineden önce Sintral kontrolü yapın.",
-                    "Backups saved as .orijinal. Run the Sintral check before knitting."
-                )
-            ),
-        ),
-        Err(e) => (rfd::MessageLevel::Error, e),
-    };
-    rfd::MessageDialog::new()
-        .set_level(level)
-        .set_title(tr_en("1 sıraya topla", "Merge into 1 row"))
-        .set_description(msg)
-        .show();
 }
 
 fn apply_ref_paste_to_line(dst: &mut LineSegment, src: &LineSegment, kind: RefPasteKind) {

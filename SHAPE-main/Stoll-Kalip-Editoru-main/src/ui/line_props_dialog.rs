@@ -2145,11 +2145,12 @@ impl LinePropsDialogState {
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
                                                 // Düz: eskisi gibi tek çizgi kalır
-                                                self.pending_curve = if shape != 0 && split_rows >= factor {
+                                                                                              self.pending_curve = if split_rows >= factor {
                                                     curve_rows(shape, factor, split_rows)
                                                 } else {
                                                     Vec::new()
                                                 };
+
                                             }
                                         });
                                         ui.end_row();
@@ -5745,16 +5746,26 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
     if turns < 2 || rows < turns {
         return Vec::new();
     }
+    let n = turns as usize;
+    if shape == 0 {
+        let base = rows / turns;
+        let rem = (rows % turns) as usize;
+        let mut out = vec![base; n];
+        for k in 0..rem {
+            let idx = (k * n) / rem;
+            out[idx] += 1;
+        }
+        return out;
+    }
     // Ağırlık büyükse o tur daha çok sıra alır (daha dik).
     let weights: Vec<i64> = (0..i64::from(turns))
         .map(|k| {
-            let n = i64::from(turns);
-            let edge = k.min(n - 1 - k);
+            let edge = k.min(i64::from(turns) - 1 - k);
             match shape {
-                1 => n - k,
+                1 => i64::from(turns) - k,
                 2 => k + 1,
                 3 => 1 + 2 * edge,
-                4 => 1 + 2 * ((n - 1) / 2 - edge),
+                4 => 1 + 2 * ((i64::from(turns) - 1) / 2 - edge),
                 _ => 1,
             }
         })
@@ -5772,7 +5783,6 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
         return out;
     }
     // Simetrik şekiller: artan sıralar iki uca birden, tek kalan ortaya.
-    let n = out.len();
     let mut left = left;
     for &i in order.iter().filter(|&&i| i < n / 2) {
         if left < 2 {
@@ -5790,6 +5800,7 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
     }
     out
 }
+
 
 fn apply_ref_paste_to_line(dst: &mut LineSegment, src: &LineSegment, kind: RefPasteKind) {
     use stoll_kalip_editoru::model::KanteChildSlot;

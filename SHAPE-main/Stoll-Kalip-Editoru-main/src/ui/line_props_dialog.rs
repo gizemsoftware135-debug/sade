@@ -2032,48 +2032,21 @@ impl LinePropsDialogState {
                                                 self.working.step_y = split_rows / factor;
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
-                                                // İzleyici yalnızca bu tur sayısı ve genişliği birleştirir
-                                                let mut st = crate::ui::sin_merge::load_settings();
-                                                st.rounds = factor as u32;
-                                                st.width = width as u32;
-                                                crate::ui::sin_merge::save_settings(&st);
                                             }
                                         });
                                         ui.end_row();
 
-                                        // M1plus yeni Sintral ürettiğinde turları kendiliğinden tek sıraya toplar
-                                        crate::ui::sin_merge::ensure_watcher();
+                                        // M1plus'ın ürettiği .sin dosyasında turları tek sıraya toplar
                                         ui.label("");
-                                        ui.vertical(|ui| {
-                                            let mut st = crate::ui::sin_merge::load_settings();
-                                            let mut changed = ui
-                                                .checkbox(
-                                                    &mut st.enabled,
-                                                    tr_en("Turları aynı sırada uygula", "Apply rounds in one row"),
-                                                )
-                                                .changed();
-                                            let need_folder = changed && st.enabled && st.folder.is_empty();
-                                            let pick = st.enabled
-                                                && ui
-                                                    .button(tr_en("Sintral klasörü…", "Sintral folder…"))
-                                                    .on_hover_text(st.folder.as_str())
-                                                    .clicked();
-                                            if need_folder || pick {
-                                                let _topmost_guard =
-                                                    stoll_kalip_editoru::catalog::suspend_topmost_for_native_dialog();
-                                                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                                                    st.folder = dir.display().to_string();
-                                                    changed = true;
-                                                }
-                                            }
-                                            if changed {
-                                                if st.enabled && self.working.step_factor > 1 {
-                                                    st.rounds = self.working.step_factor as u32;
-                                                    st.width = self.working.step_x.unsigned_abs();
-                                                }
-                                                crate::ui::sin_merge::save_settings(&st);
-                                            }
-                                        });
+                                        if ui
+                                            .button(tr_en("Sintral'de 1 sıraya topla…", "Merge into 1 row (.sin)…"))
+                                            .clicked()
+                                        {
+                                            sintral_merge_dialog(
+                                                self.working.step_factor.max(0) as usize,
+                                                self.working.step_x.unsigned_abs(),
+                                            );
+                                        }
                                         ui.end_row();
 
                                         ui.allocate_ui(vec2(118.0, 20.0), |ui| {
@@ -5571,6 +5544,35 @@ fn format_fade_out_summary(line: &LineSegment) -> String {
         (true, false) => m.width.to_string(),
         (false, true) => tr_en("Modül", "Mod").to_string(),
         (false, false) => String::new(),
+    }
+}
+
+/// `.sin` seçtirir, yanındaki `.jac` ile çizginin turlarını tek may sırasında toplar.
+fn sintral_merge_dialog(rounds: usize, width: u32) {
+    let _topmost_guard = stoll_kalip_editoru::catalog::suspend_topmost_for_native_dialog();
+    let show = |level: rfd::MessageLevel, msg: String| {
+        rfd::MessageDialog::new()
+            .set_level(level)
+            .set_title("1 sıraya topla")
+            .set_description(msg)
+            .show();
+    };
+    if rounds < 2 {
+        show(rfd::MessageLevel::Error, "Önce Böl ile en az 2 tur yapın.".to_string());
+        return;
+    }
+    let Some(sin) = rfd::FileDialog::new().add_filter("Sintral", &["sin"]).pick_file() else {
+        return;
+    };
+    let jac = crate::ui::sin_merge::find_jac(&sin)
+        .or_else(|| rfd::FileDialog::new().add_filter("Jakar", &["jac"]).pick_file());
+    let Some(jac) = jac else { return };
+    match crate::ui::sin_merge::merge_files(&sin, &jac, rounds, width) {
+        Ok(n) => show(
+            rfd::MessageLevel::Info,
+            format!("{n} tur aynı sıraya toplandı.\nMakineden önce Sintral kontrolü yapın."),
+        ),
+        Err(e) => show(rfd::MessageLevel::Error, format!("{e}\nAranan: {rounds} tur, en büyük kırma {width}.")),
     }
 }
 

@@ -5588,27 +5588,16 @@ fn show_side_menu(
                     ) {
                         actions.push(AppAction::SelectAllElements);
                     }
-                    // "Kalıbı Kapat" tıklanınca altında 2 seçenek açılır.
-                    let kapat_id = ui.make_persistent_id("kalibi_kapat_secenekleri");
-                    let mut kapat_acik = ui.data(|d| d.get_temp::<bool>(kapat_id)).unwrap_or(false);
-                    if side_button(ui, tr_en("Kalıbı Kapat", "Close"), gray, true) {
-                        kapat_acik = !kapat_acik;
+                    // İki ayrı kapatma düğmesi: biri yalnız kapatır, diğeri M1plus'ta G'ye basar.
+                    if side_button(ui, tr_en("Kapat", "Close"), gray, true) {
+                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+                        actions.push(AppAction::Exit);
                     }
-                    if kapat_acik {
-                        // 1) Orijinal kapatma
-                        if side_button(ui, tr_en("1) Kapat", "1) Close"), gray, true) {
-                            KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
-                            kapat_acik = false;
-                            actions.push(AppAction::Exit);
-                        }
-                        // 2) Kapat ve M1plus içinde G tuşuna bas
-                        if side_button(ui, tr_en("2) Kapat + M1plus G", "2) Close + M1plus G"), teal, true) {
-                            KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
-                            kapat_acik = false;
-                            actions.push(AppAction::Exit);
-                        }
+                    ui.add_space(8.0);
+                    if side_button(ui, tr_en("Kapat + M1plus G", "Close + M1plus G"), teal, true) {
+                        KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
+                        actions.push(AppAction::Exit);
                     }
-                    ui.data_mut(|d| d.insert_temp(kapat_id, kapat_acik));
 
                     ui.separator();
                     // Üst menüdeki "Dil / Language" seçiminin aynısı.

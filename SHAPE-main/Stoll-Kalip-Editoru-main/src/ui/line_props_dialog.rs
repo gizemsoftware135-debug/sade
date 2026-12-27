@@ -2099,7 +2099,11 @@ impl LinePropsDialogState {
                                             }
                                             // Bir turda kırılan iğne: 6 x 2 = 12
                                             let width = n.saturating_mul(jakar);
-                                            let ok = !self.working.is_curve() && total > 0 && total % width == 0;
+                                            let fits = !self.working.is_curve() && total > 0 && total % width == 0;
+                                            // Düz: her tura aynı sayıda sıra düşmeli
+                                            let turns = if fits { total / width } else { 0 };
+                                            let uneven = shape == 0 && turns > 0 && split_rows % turns != 0;
+                                            let ok = fits && !uneven;
                                             let preview = if ok { (total / width, width) } else { (0, 0) };
                                             ui.data_mut(|d| d.insert_temp(egui::Id::new("lp_split_preview"), preview));
                                             let text = if ok {
@@ -2110,6 +2114,14 @@ impl LinePropsDialogState {
                                                     width,
                                                     split_rows
                                                 )
+                                            } else if uneven {
+                                                let low = split_rows / turns * turns;
+                                                let near = if low > 0 {
+                                                    format!("{low} / {}", low + turns)
+                                                } else {
+                                                    turns.to_string()
+                                                };
+                                                format!("{}: {near}", tr_en("Sıra yapın", "Set rows"))
                                             } else {
                                                 format!("{total} / {width} {}", tr_en("tam değil", "not exact"))
                                             };

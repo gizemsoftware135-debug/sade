@@ -2116,7 +2116,8 @@ impl LinePropsDialogState {
                                                 self.working.step_y = split_rows / factor;
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
-                                                self.pending_curve = if split_rows >= factor {
+                                                // Düz: eskisi gibi tek çizgi kalır
+                                                self.pending_curve = if shape != 0 && split_rows >= factor {
                                                     curve_rows(shape, factor, split_rows)
                                                 } else {
                                                     Vec::new()

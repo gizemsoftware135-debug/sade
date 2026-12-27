@@ -235,6 +235,20 @@ impl LinePropsDialogState {
         if mirrored && req.side == LineSide::Right {
             sides.push(LineSide::Left);
         }
+        // Aynalama kapalı: karşı taraftaki aynı sıradaki eş genişlikli çizgi de bölünür.
+        if !mirrored {
+            let other = match req.side {
+                LineSide::Left => LineSide::Right,
+                LineSide::Right => LineSide::Left,
+            };
+            let same = el.lines(other).get(req.line_idx).is_some_and(|l| {
+                l.stitches.abs() == self.working.stitches.abs()
+                    && l.function == self.working.function
+            });
+            if same {
+                sides.push(other);
+            }
+        }
         for side in sides {
             let lines = el.lines_mut(side);
             let Some(base) = lines.get(req.line_idx).cloned() else { continue };
@@ -2086,6 +2100,8 @@ impl LinePropsDialogState {
                                             // Bir turda kırılan iğne: 6 x 2 = 12
                                             let width = n.saturating_mul(jakar);
                                             let ok = !self.working.is_curve() && total > 0 && total % width == 0;
+                                            let preview = if ok { (total / width, width) } else { (0, 0) };
+                                            ui.data_mut(|d| d.insert_temp(egui::Id::new("lp_split_preview"), preview));
                                             let text = if ok {
                                                 format!(
                                                     "{} {} x {} / {} may",
@@ -2142,6 +2158,10 @@ impl LinePropsDialogState {
                                                     }
                                                 });
                                             ui.data_mut(|d| d.insert_temp(shape_id, pick));
+                                            let (turns, width): (i32, i32) = ui
+                                                .data(|d| d.get_temp(egui::Id::new("lp_split_preview")))
+                                                .unwrap_or((0, 0));
+                                            draw_split_preview(ui, &curve_rows(pick, turns, split_rows), width);
                                             if !self.pending_curve.is_empty() {
                                                 let list = self
                                                     .pending_curve
@@ -5655,6 +5675,49 @@ fn format_fade_out_summary(line: &LineSegment) -> String {
     }
 }
 
+/// Kenarın basamaklı ön izlemesi: yatay iğne, dikey sıra (aşağıdan yukarı).
+fn draw_split_preview(ui: &mut egui::Ui, rows: &[i32], width: i32) {
+    if rows.is_empty() {
+        ui.label(
+            egui::RichText::new(tr_en(
+                "Ön izleme için: en az 2 tur, Sıra turdan az olmasın",
+                "Preview needs 2+ turns and Rows >= turns",
+            ))
+            .font(regular_font(10.0)),
+        );
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(180.0, 120.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, egui::Color32::from_rgb(30, 41, 59));
+    let area = rect.shrink(8.0);
+    let total_rows = rows.iter().sum::<i32>().max(1) as f32;
+    let dx = area.width() * 0.4 / rows.len() as f32;
+    let dy = area.height() / total_rows;
+    let mut at = egui::pos2(area.left(), area.bottom());
+    let line = egui::Stroke::new(2.0, egui::Color32::from_rgb(74, 222, 128));
+    for &r in rows {
+        let up = egui::pos2(at.x, at.y - r as f32 * dy);
+        let side = egui::pos2(up.x + dx, up.y);
+        painter.line_segment([at, up], line);
+        painter.line_segment([up, side], line);
+        // Sağ taraf: aynısının aynası
+        let mirror = |p: egui::Pos2| egui::pos2(area.left() + area.right() - p.x, p.y);
+        painter.line_segment([mirror(at), mirror(up)], line);
+        painter.line_segment([mirror(up), mirror(side)], line);
+        at = side;
+    }
+    ui.label(
+        egui::RichText::new(format!(
+            "{} x {width} {} / {} may",
+            rows.len(),
+            tr_en("iğne", "needles"),
+            total_rows as i32
+        ))
+        .font(regular_font(10.0)),
+    );
+}
+
 fn curve_name(shape: u8) -> &'static str {
     match shape {
         1 => tr_en("Dikten yatığa", "Steep to flat"),
@@ -5690,8 +5753,28 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
     let mut order: Vec<usize> = (0..out.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(extra * weights[i] % sum));
     let left = (rows - out.iter().sum::<i32>()) as usize;
-    for &i in order.iter().take(left) {
+    if matches!(shape, 1 | 2) {
+        for &i in order.iter().take(left) {
+            out[i] += 1;
+        }
+        return out;
+    }
+    // Simetrik şekiller: artan sıralar iki uca birden, tek kalan ortaya.
+    let n = out.len();
+    let mut left = left;
+    for &i in order.iter().filter(|&&i| i < n / 2) {
+        if left < 2 {
+            break;
+        }
         out[i] += 1;
+        out[n - 1 - i] += 1;
+        left -= 2;
+    }
+    let mut i = n / 2;
+    while left > 0 {
+        out[i % n] += 1;
+        i += 1;
+        left -= 1;
     }
     out
 }

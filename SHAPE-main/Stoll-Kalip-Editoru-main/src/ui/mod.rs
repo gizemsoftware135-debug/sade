@@ -11,7 +11,6 @@ pub mod line_props_dialog;
 pub mod menu_toolbar;
 pub mod ole_drop;
 pub mod point_multiply_dialog;
-pub mod sin_merge;
 pub mod theme;
 pub mod top_panel;
 

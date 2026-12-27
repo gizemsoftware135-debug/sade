@@ -1,13 +1,113 @@
-//! Sintral (.sin) eksiltme turlarını tek may sırasında toplar.
-//! Aradaki örgü sıraları son turdan sonraya alınır, jakar (.jac) buna göre ayarlanır.
-//! Emin olunamayan her durumda hiçbir dosyaya dokunmadan hata döner.
+//! Üretilen Sintral (.sin) eksiltme turlarını tek may sırasında toplar.
+//! Seçilen klasör izlenir; yalnızca Böl ile verilen tur sayısı ve en büyük kırma
+//! birebir tutuyorsa dosya değiştirilir. Asıl dosyalar `.orijinal` olarak saklanır.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Once;
+use std::time::{Duration, SystemTime};
 
-pub struct MergeResult {
-    pub groups: usize,
-    pub rounds: usize,
+const NOTHING: &str = "eslesen-tur-yok";
+
+#[derive(Clone, Default)]
+pub struct Settings {
+    pub enabled: bool,
+    pub folder: String,
+    pub rounds: u32,
+    pub width: u32,
+}
+
+fn settings_path() -> PathBuf {
+    std::env::current_exe()
+        .unwrap_or_default()
+        .with_file_name("sira_topla.txt")
+}
+
+pub fn load_settings() -> Settings {
+    let text = std::fs::read_to_string(settings_path()).unwrap_or_default();
+    let mut l = text.lines();
+    Settings {
+        enabled: l.next() == Some("1"),
+        folder: l.next().unwrap_or("").to_string(),
+        rounds: l.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+        width: l.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+    }
+}
+
+pub fn save_settings(s: &Settings) {
+    let text = format!("{}\n{}\n{}\n{}\n", u8::from(s.enabled), s.folder, s.rounds, s.width);
+    if let Err(e) = std::fs::write(settings_path(), text) {
+        eprintln!("sira_topla.txt yazılamadı: {e}");
+    }
+}
+
+fn modified(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).ok()?.modified().ok()
+}
+
+/// Yazılması bitmiş (en az 3 saniyedir değişmeyen) dosya.
+fn settled(t: SystemTime) -> bool {
+    t.elapsed().is_ok_and(|d| d >= Duration::from_secs(3))
+}
+
+fn collect_sin(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for p in entries.flatten().map(|e| e.path()) {
+        if p.is_dir() && depth > 0 {
+            collect_sin(&p, depth - 1, out);
+        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sin")) {
+            out.push(p);
+        }
+    }
+}
+
+fn notify(level: rfd::MessageLevel, msg: String) {
+    rfd::MessageDialog::new()
+        .set_level(level)
+        .set_title("Sıraya toplama")
+        .set_description(msg)
+        .show();
+}
+
+/// Arka plan izleyicisini bir kez başlatır. Yalnızca açıldıktan sonra üretilen dosyalara bakar.
+pub fn ensure_watcher() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            let mut since = SystemTime::now();
+            let mut seen: HashMap<PathBuf, SystemTime> = HashMap::new();
+            loop {
+                std::thread::sleep(Duration::from_secs(2));
+                let s = load_settings();
+                if !s.enabled || s.folder.is_empty() || s.rounds < 2 {
+                    since = SystemTime::now();
+                    continue;
+                }
+                let mut files = Vec::new();
+                collect_sin(Path::new(&s.folder), 2, &mut files);
+                for sin in files {
+                    let Some(t) = modified(&sin) else { continue };
+                    if t <= since || !settled(t) || seen.get(&sin) == Some(&t) {
+                        continue;
+                    }
+                    let Some(jac) = find_jac(&sin) else { continue };
+                    if !modified(&jac).is_some_and(settled) {
+                        continue;
+                    }
+                    let result = merge_files(&sin, &jac, s.rounds as usize, s.width);
+                    seen.insert(sin.clone(), modified(&sin).unwrap_or(t));
+                    match result {
+                        Ok(n) => notify(
+                            rfd::MessageLevel::Info,
+                            format!("{}\n{n} tur aynı sıraya toplandı.\nMakineden önce Sintral kontrolü yapın.", sin.display()),
+                        ),
+                        Err(e) if e == NOTHING => {}
+                        Err(e) => notify(rfd::MessageLevel::Error, format!("{}\n{e}", sin.display())),
+                    }
+                }
+            }
+        });
+    });
 }
 
 // Dosyalar bayt bayt korunsun diye her bayt tek karakter olarak okunur.
@@ -48,8 +148,11 @@ fn is_transfer(l: &str) -> bool {
 }
 
 fn rack(l: &str) -> Option<&str> {
-    l.split_whitespace()
-        .find(|w| w.len() > 2 && (w.starts_with("VR") || w.starts_with("VL")) && w[2..].chars().all(|c| c.is_ascii_digit()))
+    l.split_whitespace().find(|w| {
+        w.len() > 2
+            && (w.starts_with("VR") || w.starts_with("VL"))
+            && w[2..].chars().all(|c| c.is_ascii_digit())
+    })
 }
 
 fn is_idle(l: &str) -> bool {
@@ -61,7 +164,6 @@ fn ja_value(l: &str) -> Option<u32> {
     l[i + 4..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
 }
 
-/// Jakar sırasındaki semboller.
 fn jac_symbols(row: &str) -> HashSet<char> {
     row.split('=').next().unwrap_or("").chars().filter(|c| !".()0123456789".contains(*c)).collect()
 }
@@ -154,14 +256,12 @@ fn check_symbols(
 fn backup(p: &Path) -> Result<(), String> {
     let mut name = p.as_os_str().to_owned();
     name.push(".orijinal");
-    let b = PathBuf::from(name);
-    if !b.exists() {
-        std::fs::copy(p, &b).map_err(|e| format!("Yedek alınamadı: {e}"))?;
-    }
+    // Her yeni Sintral üretiminde yedek tazelenir.
+    std::fs::copy(p, PathBuf::from(name)).map_err(|e| format!("Yedek alınamadı: {e}"))?;
     Ok(())
 }
 
-/// `.sin` yanındaki jakar: aynı ad, ya da `CMS530.TEST.sin` -> `TEST.jac`.
+/// Aynı ad, ya da `CMS530.TEST.sin` -> `TEST.jac`.
 pub fn find_jac(sin: &Path) -> Option<PathBuf> {
     let same = sin.with_extension("jac");
     if same.exists() {
@@ -173,7 +273,8 @@ pub fn find_jac(sin: &Path) -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
+/// `rounds` tur ve en büyük kırması `width` olan grupları birleştirir; birleştirilen tur sayısını döner.
+pub fn merge_files(sin: &Path, jac: &Path, rounds: usize, width: u32) -> Result<usize, String> {
     let text = read(sin)?;
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let lines: Vec<&str> = text.split(nl).collect();
@@ -186,7 +287,6 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
         })
         .collect();
 
-    // Aynı kırma sırasına sahip, en çok 2 satır arayla gelen turları grupla.
     let blocks = find_blocks(&lines);
     let mut groups: Vec<Vec<&Block>> = Vec::new();
     for b in &blocks {
@@ -203,9 +303,12 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
             _ => groups.push(vec![b]),
         }
     }
-    groups.retain(|g| g.len() > 1);
+    groups.retain(|g| {
+        g.len() == rounds
+            && g[0].racks.iter().filter_map(|r| r[2..].parse::<u32>().ok()).max() == Some(width)
+    });
     if groups.is_empty() {
-        return Err("Birleştirilecek tur bulunamadı (zaten birleştirilmiş olabilir).".into());
+        return Err(NOTHING.into());
     }
 
     let owned: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
@@ -220,8 +323,7 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
     // Sondan başa: önceki grupların satır yerleri değişmesin.
     for g in groups.iter().rev() {
         let first = g[0].start;
-        let last_end = g[g.len() - 1].end;
-        let anchor = last_end + 1;
+        let anchor = g[g.len() - 1].end + 1;
         let ja_at = (0..first)
             .rev()
             .find(|&i| ja_value(lines[i]).is_some())
@@ -240,8 +342,12 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
         let mut gaps = Vec::new();
         for w in g.windows(2) {
             for i in w[0].end + 1..w[1].start {
-                let knit = !tokens(lines[i]).is_empty();
-                if knit && !tokens(lines[i])[0].starts_with("<1->") || !knit && !is_idle(lines[i]) {
+                let t = tokens(lines[i]);
+                let ok = match t.first() {
+                    Some(first) => first.starts_with("<1->"),
+                    None => is_idle(lines[i]),
+                };
+                if !ok {
                     return Err(format!("Satır {:?}: turlar arasında beklenmeyen satır", line_no(lines[i])));
                 }
                 gaps.push(i);
@@ -255,17 +361,17 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
             .find(|(_, t)| t.starts_with("<1-><"))
             .ok_or("Son turdan sonraki örgü jakarı bulunamadı")?
             .0;
-        let (al, aw, _, ar) = jac_rows
+        let (al, aw, ar) = jac_rows
             .get(&after)
             .and_then(|d| d.split('=').next())
             .and_then(|d| d.split('-').next_back())
             .and_then(simple_segment)
-            .map(|(a, b, c, d)| (a.to_string(), b.to_string(), c, d.to_string()))
+            .map(|(a, b, _, d)| (a.to_string(), b.to_string(), d.to_string()))
             .ok_or("Son en, jakardan okunamadı (desenli sıra)")?;
         for &i in &gaps {
             let Some(r) = rows.get(&i) else { continue };
             for &row in r {
-                let data = &jac_rows[&row];
+                let data = jac_rows[&row].clone();
                 let (body, tail) = data.split_once('=').ok_or("Jakar sırası bozuk")?;
                 let segs: Option<Vec<String>> = body
                     .split('-')
@@ -292,16 +398,17 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
             }
             part.push(owned[i].clone());
         }
-        let mut al_line = owned[anchor].clone();
-        let t0 = tokens(&al_line)[0].to_string();
+        let mut last = owned[anchor].clone();
+        let needs_step = !tokens(&last)[0].starts_with("<1->");
         part.push(ja(rows[&anchor][0]));
-        if !t0.starts_with("<1->") {
-            al_line = al_line.replacen("S:", "S:<1->", 1);
+        if needs_step {
+            last = last.replacen("S:", "S:<1->", 1);
         }
-        part.push(al_line);
+        part.push(last);
 
         // Kızak yönü art arda aynı olamaz: araya boş geçiş koy.
-        let mut prev: Option<String> = owned[..first].iter().rev().find_map(|l| direction(l).map(str::to_string));
+        let mut prev: Option<String> =
+            owned[..first].iter().rev().find_map(|l| direction(l).map(str::to_string));
         let mut fixed = Vec::new();
         for l in part {
             if let Some(d) = direction(&l).map(str::to_string) {
@@ -319,13 +426,12 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
 
     // Satır numaralarını yenile ve GOTO hedeflerini güncelle.
     let start = groups[0][0].start;
-    let mut n = line_no(&owned[start - 1]).ok_or("Satır numarası okunamadı")?;
+    let mut n = owned[..start].iter().rev().find_map(|l| line_no(l)).ok_or("Satır numarası okunamadı")?;
     let mut map = HashMap::new();
     for l in out.iter_mut().skip(start) {
         let Some(old) = line_no(l) else { continue };
         n += 1;
-        let t = l.trim_start();
-        let width = l.len() - t.len() + old.to_string().len();
+        let width = l.len() - l.trim_start().len() + old.to_string().len();
         let rest = l[width..].to_string();
         *l = format!("{n:>width$}{rest}");
         if old != 0 {
@@ -345,5 +451,5 @@ pub fn merge_files(sin: &Path, jac: &Path) -> Result<MergeResult, String> {
     backup(jac)?;
     std::fs::write(jac, bytes(&new_jac)).map_err(|e| format!("Jakar yazılamadı: {e}"))?;
     std::fs::write(sin, bytes(&out.join(nl))).map_err(|e| format!("Sintral yazılamadı: {e}"))?;
-    Ok(MergeResult { groups: groups.len(), rounds: groups.iter().map(|g| g.len()).sum() })
+    Ok(groups.iter().map(|g| g.len()).sum())
 }

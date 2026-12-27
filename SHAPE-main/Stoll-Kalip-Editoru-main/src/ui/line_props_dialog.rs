@@ -112,6 +112,8 @@ impl PreviewCategory {
 /// Modal 8-tab Line Properties Dialog (`M3_LinePropSheet`, `DIALOG 4266`–`4273`,
 /// Screenshots `222026.png`–`222125.png`).
 pub struct LinePropsDialogState {
+    /// Eğri ile bölmede her turun sıra sayısı (boş: eğri yok).
+    pending_curve: Vec<i32>,
     active_req: Option<LinePropsRequest>,
     /// Snapshot of original `LineSegment` to track dirty state for `Uygula` enablement (`DLG-09`).
     original: LineSegment,
@@ -187,6 +189,7 @@ impl Default for LinePropsDialogState {
             kw_sleeve_no_width: false,
             bind_off_type_idx: 0,
             selected_conn_idx: None,
+            pending_curve: Vec::new(),
             resolved_cache: HashMap::new(),
             texture_cache: HashMap::new(),
             cached_cat_choices: None,
@@ -213,6 +216,84 @@ impl Default for LinePropsDialogState {
 }
 
 impl LinePropsDialogState {
+    /// Bölünmüş çizgiyi, her tur ayrı çizgi olacak şekilde eğriye göre yazar.
+    fn apply_pending_curve(&mut self, req: LinePropsRequest, doc: &mut FormDocument) {
+        let rows = std::mem::take(&mut self.pending_curve);
+        // Böl'den sonra değer elle değiştiyse eğri uygulanmaz.
+        if rows.len() < 2
+            || rows.len() != self.working.step_factor.max(0) as usize
+            || rows.iter().sum::<i32>() != self.working.rows
+        {
+            return;
+        }
+        let width = self.working.step_x.abs();
+        let header = doc.header.clone();
+        let Some(el) = doc.elements.get_mut(req.elem_idx) else { return };
+        let mirrored = el.mirrored;
+        // Aynalı parçada sağdan düzenlenirse sol karşılığı da aynı şekilde bölünür.
+        let mut sides = vec![req.side];
+        if mirrored && req.side == LineSide::Right {
+            sides.push(LineSide::Left);
+        }
+        for side in sides {
+            let lines = el.lines_mut(side);
+            let Some(base) = lines.get(req.line_idx).cloned() else { continue };
+            let sign = base.stitches.signum();
+            let parts: Vec<LineSegment> = rows
+                .iter()
+                .enumerate()
+                .map(|(k, &r)| {
+                    let mut line = base.clone();
+                    line.step_x = width * sign;
+                    line.step_y = r;
+                    line.step_factor = 1;
+                    line.rest_x = 0;
+                    line.rest_y = 0;
+                    line.stitches = width * sign;
+                    line.rows = r;
+                    stoll_kalip_editoru::math::units::recalc_line_from_steps(&mut line, &header);
+                    if k > 0 {
+                        // Yeni satırlar kendi kimliğini alır; nokta ve bağlantılar ilkinde kalır.
+                        let fresh = LineSegment::default();
+                        line.guid_id = fresh.guid_id;
+                        line.param_guid_id = fresh.param_guid_id;
+                        line.points.clear();
+                        line.connection_points = None;
+                        line.child_order.retain(|slot| {
+                            !matches!(
+                                slot,
+                                KanteChildSlot::Point(_) | KanteChildSlot::ConnectionPoints
+                            )
+                        });
+                    }
+                    line
+                })
+                .collect();
+            lines.splice(req.line_idx..=req.line_idx, parts);
+        }
+        if mirrored && req.side == LineSide::Left {
+            sync_mirrored_right_lines(doc, req.elem_idx);
+        }
+        for k in 0..rows.len() {
+            stoll_kalip_editoru::math::sync_doubling_settings_for_line(
+                doc,
+                req.elem_idx,
+                req.side == LineSide::Right,
+                req.line_idx + k,
+            );
+        }
+        doc.dirty = true;
+        // Pencerede ilk parça kalsın; tekrar Uygula'ya basınca çoğalmasın.
+        if let Some(first) = doc
+            .elements
+            .get(req.elem_idx)
+            .and_then(|e| e.lines(req.side).get(req.line_idx))
+        {
+            self.working = first.clone();
+            self.original = first.clone();
+        }
+    }
+
     fn commit_working_to_doc(
         &mut self,
         req: LinePropsRequest,
@@ -222,7 +303,7 @@ impl LinePropsDialogState {
     ) {
         let has_local_drops = !self.pending_local_modules.is_empty();
         let sides_changed = self.point_sides != self.orig_point_sides;
-        if !(self.working != self.original || has_local_drops || sides_changed) {
+        if !(self.working != self.original || has_local_drops || sides_changed || !self.pending_curve.is_empty()) {
             return;
         }
         let side_lbl = match req.side {
@@ -408,6 +489,7 @@ impl LinePropsDialogState {
             req.side == LineSide::Right,
             req.line_idx,
         );
+        self.apply_pending_curve(req, doc);
         // If user edited a front or back NP name for a numbered NP index, sync that name to any
         // other lines sharing the exact same (np_index, np_value) so M1plus never gets a stale name.
         {
@@ -1971,6 +2053,8 @@ impl LinePropsDialogState {
                                         }
                                         ui.end_row();
 
+                                        let shape_id = egui::Id::new("lp_split_shape_value");
+                                        let shape: u8 = ui.data(|d| d.get_temp(shape_id)).unwrap_or(0);
                                         // toplam = azami jakar x doubling jakar x tur  (24 = 6 x 2 x 2)
                                         ui.label(
                                             egui::RichText::new(tr_en("Azami jakar:", "Max jacquard:"))
@@ -2032,6 +2116,42 @@ impl LinePropsDialogState {
                                                 self.working.step_y = split_rows / factor;
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
+                                                self.pending_curve = if split_rows >= factor {
+                                                    curve_rows(shape, factor, split_rows)
+                                                } else {
+                                                    Vec::new()
+                                                };
+                                            }
+                                        });
+                                        ui.end_row();
+
+                                        // Turların sıralara dağılım eğrisi
+                                        ui.label(
+                                            egui::RichText::new(tr_en("Eğri:", "Curve:"))
+                                                .font(regular_font(10.5)),
+                                        );
+                                        ui.vertical(|ui| {
+                                            let mut pick = shape;
+                                            egui::ComboBox::from_id_salt("lp_split_shape")
+                                                .width(126.0)
+                                                .selected_text(curve_name(pick))
+                                                .show_ui(ui, |ui| {
+                                                    for v in 0..5u8 {
+                                                        ui.selectable_value(&mut pick, v, curve_name(v));
+                                                    }
+                                                });
+                                            ui.data_mut(|d| d.insert_temp(shape_id, pick));
+                                            if !self.pending_curve.is_empty() {
+                                                let list = self
+                                                    .pending_curve
+                                                    .iter()
+                                                    .map(|v| v.to_string())
+                                                    .collect::<Vec<_>>()
+                                                    .join("-");
+                                                ui.label(
+                                                    egui::RichText::new(format!("{}: {list}", tr_en("Sıralar", "Rows")))
+                                                        .font(regular_font(10.0)),
+                                                );
                                             }
                                         });
                                         ui.end_row();
@@ -5532,6 +5652,47 @@ fn format_fade_out_summary(line: &LineSegment) -> String {
         (false, true) => tr_en("Modül", "Mod").to_string(),
         (false, false) => String::new(),
     }
+}
+
+fn curve_name(shape: u8) -> &'static str {
+    match shape {
+        1 => tr_en("Dikten yatığa", "Steep to flat"),
+        2 => tr_en("Yatıktan dike", "Flat to steep"),
+        3 => tr_en("Oval (orta dik)", "Oval (steep middle)"),
+        4 => tr_en("Oval (uçlar dik)", "Oval (steep ends)"),
+        _ => tr_en("Düz", "Straight"),
+    }
+}
+
+/// `rows` sırayı `turns` tura eğri ağırlığına göre dağıtır; her tura en az 1 sıra düşer.
+fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
+    if turns < 2 || rows < turns {
+        return Vec::new();
+    }
+    // Ağırlık büyükse o tur daha çok sıra alır (daha dik).
+    let weights: Vec<i64> = (0..i64::from(turns))
+        .map(|k| {
+            let n = i64::from(turns);
+            let edge = k.min(n - 1 - k);
+            match shape {
+                1 => n - k,
+                2 => k + 1,
+                3 => 1 + 2 * edge,
+                4 => 1 + 2 * ((n - 1) / 2 - edge),
+                _ => 1,
+            }
+        })
+        .collect();
+    let sum: i64 = weights.iter().sum();
+    let extra = i64::from(rows - turns);
+    let mut out: Vec<i32> = weights.iter().map(|w| 1 + (extra * w / sum) as i32).collect();
+    let mut order: Vec<usize> = (0..out.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(extra * weights[i] % sum));
+    let left = (rows - out.iter().sum::<i32>()) as usize;
+    for &i in order.iter().take(left) {
+        out[i] += 1;
+    }
+    out
 }
 
 fn apply_ref_paste_to_line(dst: &mut LineSegment, src: &LineSegment, kind: RefPasteKind) {

@@ -2032,6 +2032,46 @@ impl LinePropsDialogState {
                                                 self.working.step_y = split_rows / factor;
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
+                                                // İzleyici yalnızca bu tur sayısı ve genişliği birleştirir
+                                                let mut st = crate::ui::sin_merge::load_settings();
+                                                st.rounds = factor as u32;
+                                                st.width = width as u32;
+                                                crate::ui::sin_merge::save_settings(&st);
+                                            }
+                                        });
+                                        ui.end_row();
+
+                                        // M1plus yeni Sintral ürettiğinde turları kendiliğinden tek sıraya toplar
+                                        crate::ui::sin_merge::ensure_watcher();
+                                        ui.label("");
+                                        ui.vertical(|ui| {
+                                            let mut st = crate::ui::sin_merge::load_settings();
+                                            let mut changed = ui
+                                                .checkbox(
+                                                    &mut st.enabled,
+                                                    tr_en("Turları aynı sırada uygula", "Apply rounds in one row"),
+                                                )
+                                                .changed();
+                                            let need_folder = changed && st.enabled && st.folder.is_empty();
+                                            let pick = st.enabled
+                                                && ui
+                                                    .button(tr_en("Sintral klasörü…", "Sintral folder…"))
+                                                    .on_hover_text(st.folder.as_str())
+                                                    .clicked();
+                                            if need_folder || pick {
+                                                let _topmost_guard =
+                                                    stoll_kalip_editoru::catalog::suspend_topmost_for_native_dialog();
+                                                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                                    st.folder = dir.display().to_string();
+                                                    changed = true;
+                                                }
+                                            }
+                                            if changed {
+                                                if st.enabled && self.working.step_factor > 1 {
+                                                    st.rounds = self.working.step_factor as u32;
+                                                    st.width = self.working.step_x.unsigned_abs();
+                                                }
+                                                crate::ui::sin_merge::save_settings(&st);
                                             }
                                         });
                                         ui.end_row();

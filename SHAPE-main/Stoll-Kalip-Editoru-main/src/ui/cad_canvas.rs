@@ -1934,7 +1934,7 @@ fn paint_cad_dimensions(
             .min(safe_dim_rect.right() - sz.x * 0.5 - 2.0)
             .max(safe_dim_rect.left() + sz.x * 0.5 + 2.0);
         let pill_cy = ((rt.y + rb.y) * 0.5)
-            .clamp(safe_dim_rect.top() + sz.y * 0.5 + 2.0, safe_dim_rect.bottom() - sz.y * 0.5 - 2.0);
+            .min(safe_dim_rect.bottom() - sz.y * 0.5 - 2.0).max(safe_dim_rect.top() + sz.y * 0.5 + 2.0);
         let brect = Rect::from_center_size(pos2(pill_cx, pill_cy), sz);
         painter.rect_filled(brect, CornerRadius::same(4), studio::DIM_PILL_BG);
         painter.rect_stroke(
@@ -1964,10 +1964,10 @@ fn place_non_overlapping_pill(
     for &c in candidates {
         let cx = c
             .x
-            .clamp(clamp_rect.left() + sz.x * 0.5 + 4.0, clamp_rect.right() - sz.x * 0.5 - 4.0);
+            .min(clamp_rect.right() - sz.x * 0.5 - 4.0).max(clamp_rect.left() + sz.x * 0.5 + 4.0);
         let cy = c
             .y
-            .clamp(clamp_rect.top() + sz.y * 0.5 + 4.0, clamp_rect.bottom() - sz.y * 0.5 - 4.0);
+            .min(clamp_rect.bottom() - sz.y * 0.5 - 4.0).max(clamp_rect.top() + sz.y * 0.5 + 4.0);
         let probe = Rect::from_center_size(pos2(cx, cy), sz);
         if !placed.iter().any(|p| p.intersects(probe)) {
             chosen = pos2(cx, cy);
@@ -2380,10 +2380,10 @@ fn paint_pill_label(
     let sz = galley.size() + vec2(10.0, 5.0);
     let cx = center
         .x
-        .clamp(clamp_rect.left() + sz.x * 0.5 + 4.0, clamp_rect.right() - sz.x * 0.5 - 4.0);
+        .min(clamp_rect.right() - sz.x * 0.5 - 4.0).max(clamp_rect.left() + sz.x * 0.5 + 4.0);
     let cy = center
         .y
-        .clamp(clamp_rect.top() + sz.y * 0.5 + 4.0, clamp_rect.bottom() - sz.y * 0.5 - 4.0);
+        .min(clamp_rect.bottom() - sz.y * 0.5 - 4.0).max(clamp_rect.top() + sz.y * 0.5 + 4.0);
     let brect = Rect::from_center_size(pos2(cx, cy), sz);
     painter.rect_filled(brect, CornerRadius::same(4), bg_color);
     painter.rect_stroke(

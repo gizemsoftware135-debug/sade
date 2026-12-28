@@ -2467,8 +2467,9 @@ fn show_lines_grid_for_side(
                                     .abs();
                             let yon = if arti { 1 } else { -1 };
                             let onceki = doc.clone();
+                            let header = doc.header.clone();
                             let line = &mut doc.elements[elem_idx].lines_mut(side)[satir];
-                            if kavis_adim(line, sutun, yon) {
+                            if kavis_adim(line, &header, side, sutun, yon) {
                                 auto_sync_closing_lines(doc);
                                 doc.dirty = true;
                                 undo.push(tr_en("Kavis adımı", "Curve step"), &onceki);
@@ -5008,67 +5009,29 @@ pub fn flush_active_grid_edit(doc: &mut FormDocument, undo: &mut UndoStack, stat
     }
 }
 
-/// Kavisli satırda boyu 1 may ya da eni 1 basamak değiştirir. Basamak eni bozulmaz.
+/// Kavisli satırda boyu 1 may ya da eni 1 iğne değiştirir. Grafikte sürüklemeyle
+/// aynı hesabı kullanır; kavis basamaklarına tek tek dokunmaz.
 /// `yon`: +1 büyüt, -1 küçült (mutlak değer olarak).
-fn kavis_adim(line: &mut LineSegment, sutun: LineCol, yon: i32) -> bool {
-    let Some(mut egri) = line.curve.clone() else {
-        return false;
-    };
-    // Sondan başlayarak tek bir basamağın boyunu 1 değiştirir.
-    macro_rules! boy_adimi {
-        ($d:expr) => {{
-            let bulunan = egri
-                .steps
-                .iter()
-                .rposition(|a| a.group_factor <= 1 && a.factor >= 1 && a.step_height + $d >= 1);
-            if let Some(i) = bulunan {
-                if egri.steps[i].factor > 1 {
-                    let mut tek = egri.steps[i].clone();
-                    egri.steps[i].factor -= 1;
-                    tek.factor = 1;
-                    tek.step_height += $d;
-                    egri.steps.insert(i + 1, tek);
-                } else {
-                    egri.steps[i].step_height += $d;
-                }
-                true
-            } else {
-                false
-            }
-        }};
-    }
+fn kavis_adim(
+    line: &mut LineSegment,
+    header: &stoll_kalip_editoru::model::FormHeader,
+    side: LineSide,
+    sutun: LineCol,
+    yon: i32,
+) -> bool {
     if sutun == LineCol::Rows {
-        if !boy_adimi!(yon) {
+        let yeni = (line.rows + yon).max(0);
+        if yeni == line.rows {
             return false;
         }
-        line.rows += yon;
+        line.rows = yeni;
     } else {
         if line.stitches == 0 {
             return false;
         }
-        let Some(i) = egri.steps.iter().rposition(|a| {
-            a.step_width != 0 && a.group_factor <= 1 && a.factor + yon >= 1
-        }) else {
-            return false;
-        };
-        let (w, h) = (egri.steps[i].step_width.abs(), egri.steps[i].step_height);
-        egri.steps[i].factor += yon;
-        line.stitches += yon * w * line.stitches.signum();
-        // Toplam boy aynı kalsın: eklenen / çıkan boyu diğer basamaklardan dengele.
-        let mut kalan = -yon * h;
-        while kalan != 0 {
-            if !boy_adimi!(kalan.signum()) {
-                break;
-            }
-            kalan -= kalan.signum();
-        }
-        line.rows -= kalan;
+        line.stitches += yon * line.stitches.signum();
     }
-    for (n, adim) in egri.steps.iter_mut().enumerate() {
-        adim.index = n as i32 + 1;
-    }
-    line.curve = Some(egri);
-    line.curve_meta = None;
+    stoll_kalip_editoru::math::recalc_line_from_stitches_and_rows_for_side(line, header, side);
     true
 }
 

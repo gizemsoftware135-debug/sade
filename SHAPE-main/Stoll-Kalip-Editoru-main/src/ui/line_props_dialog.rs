@@ -2098,15 +2098,26 @@ impl LinePropsDialogState {
                                                 ui.data_mut(|d| d.insert_temp(id, n));
                                             }
                                             // Bir turda kırılan iğne: 6 x 2 = 12
-                                            let width = n.saturating_mul(jakar);
+                                            let mut width = n.saturating_mul(jakar);
+                                            // İlk ve son sıra: her zaman 2 tur, iğnenin yarısı ilkte, yarısı sonda.
+                                            let ends_ok = total % 2 == 0 && (total / 2) % jakar == 0 && split_rows >= 2;
+                                            if shape == 5 && ends_ok {
+                                                width = total / 2;
+                                            }
                                             let fits = !self.working.is_curve() && total > 0 && total % width == 0;
                                             // Düz: her tura aynı sayıda sıra düşmeli
                                             let turns = if fits { total / width } else { 0 };
                                             let uneven = shape == 0 && turns > 0 && split_rows % turns != 0;
-                                            let ok = fits && !uneven;
+                                            let ok = fits && !uneven && (shape != 5 || ends_ok);
                                             let preview = if ok { (total / width, width) } else { (0, 0) };
                                             ui.data_mut(|d| d.insert_temp(egui::Id::new("lp_split_preview"), preview));
-                                            let text = if ok {
+                                            let text = if shape == 5 && !ends_ok {
+                                                format!(
+                                                    "{} 2 x {jakar} {}",
+                                                    tr_en("İğne", "Needles"),
+                                                    tr_en("katı, sıra en az 2 olmalı", "multiple, at least 2 rows")
+                                                )
+                                            } else if ok {
                                                 format!(
                                                     "{} {} x {} / {} may",
                                                     tr_en("Böl:", "Split:"),
@@ -2165,7 +2176,7 @@ impl LinePropsDialogState {
                                                 .width(126.0)
                                                 .selected_text(curve_name(pick))
                                                 .show_ui(ui, |ui| {
-                                                    for v in 0..5u8 {
+                                                    for v in 0..6u8 {
                                                         ui.selectable_value(&mut pick, v, curve_name(v));
                                                     }
                                                 });
@@ -5736,6 +5747,7 @@ fn curve_name(shape: u8) -> &'static str {
         2 => tr_en("Yatıktan dike", "Flat to steep"),
         3 => tr_en("Oval (orta dik)", "Oval (steep middle)"),
         4 => tr_en("Oval (uçlar dik)", "Oval (steep ends)"),
+        5 => tr_en("İlk ve son sıra", "First and last row"),
         _ => tr_en("Düz", "Straight"),
     }
 }
@@ -5744,6 +5756,10 @@ fn curve_name(shape: u8) -> &'static str {
 fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
     if turns < 2 || rows < turns {
         return Vec::new();
+    }
+    // İlk ve son sıra: 1. sırada ve son sırada doubling, aradakiler düz.
+    if shape == 5 {
+        return if turns == 2 { vec![1, rows - 1] } else { Vec::new() };
     }
     // Ağırlık büyükse o tur daha çok sıra alır (daha dik).
     let weights: Vec<i64> = (0..i64::from(turns))

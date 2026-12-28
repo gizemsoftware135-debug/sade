@@ -1165,6 +1165,13 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.patch_rel(jsp_mr_ok, va_mr_ok);
     a.emit(&[0x89, 0x4d, 0x44]); // [ebp+0x44] = m_right_eff
 
+    // 4'lü jakar kırma: ikon 4 iğne kaplar ve sağ kenara doğru 3 iğne taşar (deneme).
+    // Sağ kenar payına 3 eklenir; has_custom = 1 ile (1, 1) kenar denemesi atlanır.
+    a.emit(&[0x83, 0x7d, 0x5c, 0x04]); // cmp dword [ebp+0x5c], 4 (rack)
+    a.emit(&[0x75, 0x0b]); // jne +11
+    a.emit(&[0x83, 0x45, 0x44, 0x03]); // add dword [ebp+0x44], 3
+    a.emit(&[0xc7, 0x45, 0x48, 0x01, 0x00, 0x00, 0x00]); // has_custom = 1
+
     // Load side bounds, dx, opp width/dx, and full_span flag
     a.emit(&[0x8b, 0xbb]); a.emit_i32(-0x6084); // mov edi, [ebx - 0x6084]
     a.emit(&[0x83, 0x7d, 0x00, 0x00]); // cmp [ebp+0], 0

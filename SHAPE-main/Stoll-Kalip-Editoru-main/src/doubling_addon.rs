@@ -1793,16 +1793,27 @@ a.patch_rel(jsp_r4_skip, va_r4_skip);
     a.patch_rel(jpl_ucap, va_pl_ucap);
     a.patch_rel(jpl_ucap2, va_pl_ucap);
     a.patch_rel(jpl_ucap3, va_pl_ucap);
-    a.emit(&[0x89, 0xf0, 0x0f, 0xaf, 0xc3]); // eax = M * g_base (used)
+  a.emit(&[0x89, 0xf0, 0x0f, 0xaf, 0xc3]); // eax = M * g_base (used)
     a.emit(&[0x8b, 0x4d, 0x58, 0x29, 0xc1]); // ecx = leftover = L - used
     a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
     let jpl_u_fs = a.jmp_placeholder(&[0x0f, 0x85]);
     a.emit(&[0x31, 0xc9]); // pad_lo = 0
     let jpl_u_d = a.jmp_placeholder(&[0xe9]);
     let va_u_fs = a.cur_va(); a.patch_rel(jpl_u_fs, va_u_fs);
-    a.emit(&[0xd1, 0xe9]); // pad_lo = leftover >> 1
-    let va_u_d = a.cur_va(); a.patch_rel(jpl_u_d, va_u_d);
-    a.emit(&[0x8b, 0x45, 0x1c, 0x0f, 0xaf, 0xc3, 0x01, 0xc8]); // eax = j * g_base + pad_lo
+    a.emit(&[0x83, 0x7d, 0x00, 0x00]); // is_right?
+    let jpl_u_r = a.jmp_placeholder(&[0x0f, 0x85]);
+    a.emit(&[0xd1, 0xe9]); // Sol: pad_lo = leftover >> 1
+    let jpl_u_done = a.jmp_placeholder(&[0xe9]);
+    let va_u_r = a.cur_va(); a.patch_rel(jpl_u_r, va_u_r);
+    // Sağ: leftover'ı pad_lo'ya ver ve g_base'i gmin'in altına düşmeyecek şekilde 1 adım daralt
+    a.emit(&[0x89, 0xc9]); // pad_lo = leftover
+    a.emit(&[0x8b, 0x5d, 0x2c]); // ebx = g_base
+    a.emit(&[0x3b, 0x5d, 0x24]); // cmp g_base, gmin
+    let jpl_u_gok = a.jmp_placeholder(&[0x0f, 0x8e]);
+    a.emit(&[0x2b, 0x5d, 0x28]); // ebx = g_base - d
+    let va_u_gok = a.cur_va(); a.patch_rel(jpl_u_gok, va_u_gok);
+    let va_u_done = a.cur_va(); a.patch_rel(jpl_u_d, va_u_done); a.patch_rel(jpl_u_done, va_u_done);
+    a.emit(&[0x8b, 0x45, 0x1c, 0x0f, 0xaf, 0xc3, 0x01, 0xc8]); // eax = j * g_base_eff + pad_lo
 
      // Apply direction (Left: hi - off, Right: lo + off)
     let va_pl_have_off = a.cur_va();

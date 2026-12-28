@@ -1804,7 +1804,7 @@ a.patch_rel(jsp_r4_skip, va_r4_skip);
     let va_u_d = a.cur_va(); a.patch_rel(jpl_u_d, va_u_d);
     a.emit(&[0x8b, 0x45, 0x1c, 0x0f, 0xaf, 0xc3, 0x01, 0xc8]); // eax = j * g_base + pad_lo
 
-    // Apply direction (Left: hi - off, Right: lo + off)
+     // Apply direction (Left: hi - off, Right: lo + off)
     let va_pl_have_off = a.cur_va();
     a.patch_rel(jpl_have_off1, va_pl_have_off);
     a.patch_rel(jpl_have_off2, va_pl_have_off);
@@ -1816,18 +1816,28 @@ a.patch_rel(jsp_r4_skip, va_r4_skip);
     let va_sp_pr = a.cur_va(); a.patch_rel(jsp_pr, va_sp_pr);
     a.emit(&[0x8b, 0x4d, 0x50, 0x01, 0xc1]); // Right: ecx = lo + off
 
-    // Apply shift and clamp to [S, E]
+    // Apply shift and clamp to [lo, hi] (fallback to [S, E] when full_span == 0)
     let va_sp_as = a.cur_va();
     a.patch_rel(jsp_as, va_sp_as);
     a.patch_rel(jpl_n1_d1, va_sp_as);
     a.patch_rel(jpl_n1_d2, va_sp_as);
     a.patch_rel(jpl_n1_d3, va_sp_as);
     a.emit(&[0x03, 0x4d, 0x08]); // add ecx, [ebp+0x08] (shift)
-    a.emit(&[0x8b, 0x45, 0x0c, 0x39, 0xc1]); // cmp ecx, S
+    a.emit(&[0x8b, 0x45, 0x50]); // eax = lo ([ebp+0x50])
+    a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
+    let jsp_lim_fs = a.jmp_placeholder(&[0x0f, 0x85]);
+    a.emit(&[0x8b, 0x45, 0x0c]); // eax = S
+    let va_lim_fs = a.cur_va(); a.patch_rel(jsp_lim_fs, va_lim_fs);
+    a.emit(&[0x39, 0xc1]); // cmp ecx, min_bound
     let jsp_c1 = a.jmp_placeholder(&[0x0f, 0x8d]);
     a.emit(&[0x89, 0xc1]);
     let va_sp_c1 = a.cur_va(); a.patch_rel(jsp_c1, va_sp_c1);
-    a.emit(&[0x8b, 0x45, 0x10, 0x39, 0xc1]); // cmp ecx, E
+    a.emit(&[0x8b, 0x45, 0x54]); // eax = hi ([ebp+0x54])
+    a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
+    let jsp_lim_hi_fs = a.jmp_placeholder(&[0x0f, 0x85]);
+    a.emit(&[0x8b, 0x45, 0x10]); // eax = E
+    let va_lim_hi_fs = a.cur_va(); a.patch_rel(jsp_lim_hi_fs, va_lim_hi_fs);
+    a.emit(&[0x39, 0xc1]); // cmp ecx, max_bound
     let jsp_c2 = a.jmp_placeholder(&[0x0f, 0x8e]);
     a.emit(&[0x89, 0xc1]);
     let va_sp_c2 = a.cur_va(); a.patch_rel(jsp_c2, va_sp_c2);

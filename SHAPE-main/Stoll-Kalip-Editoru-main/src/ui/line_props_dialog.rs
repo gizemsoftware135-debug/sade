@@ -2109,20 +2109,20 @@ impl LinePropsDialogState {
                                             // Bir turda kırılan iğne: 6 x 2 = 12
                                             let mut width = n.saturating_mul(jakar);
                                             // Aynı sırada seçeneği Sıra kutusuna bakmaz: her zaman 1 sıra.
-                                            let split_rows = if shape == 6 || shape == 7 { 1 } else { split_rows };
+                                            let split_rows = if shape == 6 { 1 } else { split_rows };
                                             // İlk ve son sıra: her zaman 2 tur, iğnenin yarısı ilkte, yarısı sonda.
-                                            let ends_ok = total % 2 == 0 && (total / 2) % jakar == 0 && (shape == 6 || split_rows >= 2);
-                                            if (shape == 5 || shape == 6) && ends_ok {
+                                            let ends_ok = total % 2 == 0 && (total / 2) % jakar == 0 && split_rows >= 2;
+                                            if shape == 5 && ends_ok {
                                                 width = total / 2;
                                             }
                                             let fits = !self.working.is_curve() && total > 0 && total % width == 0;
                                             // Düz: her tura aynı sayıda sıra düşmeli
                                             let turns = if fits { total / width } else { 0 };
                                             let uneven = shape == 0 && turns > 0 && split_rows % turns != 0;
-                                            let ok = fits && !uneven && (!(shape == 5 || shape == 6) || ends_ok);
+                                            let ok = fits && !uneven && (shape != 5 || ends_ok);
                                             let preview = if ok { (total / width, width) } else { (0, 0) };
                                             ui.data_mut(|d| d.insert_temp(egui::Id::new("lp_split_preview"), preview));
-                                            let text = if (shape == 5 || shape == 6) && !ends_ok {
+                                            let text = if shape == 5 && !ends_ok {
                                                 format!(
                                                     "{} 2 x {jakar} {}",
                                                     tr_en("İğne", "Needles"),
@@ -2166,6 +2166,13 @@ impl LinePropsDialogState {
                                                 self.working.step_y = split_rows / factor;
                                                 self.working.rest_y = split_rows % factor;
                                                 self.working.rows = split_rows;
+                                                // Aynı sırada: M1 0 may basamağı işlemiyor; tüm iğne 1 mayda tek basamak.
+                                                if shape == 6 {
+                                                    self.working.step_x = total * self.working.stitches.signum();
+                                                    self.working.step_factor = 1;
+                                                    self.working.step_y = 1;
+                                                    self.working.rest_y = 0;
+                                                }
                                                 // Düz: eskisi gibi tek çizgi kalır
                                                 self.pending_curve = if shape != 0 && split_rows >= factor {
                                                     curve_rows(shape, factor, split_rows)
@@ -2187,7 +2194,7 @@ impl LinePropsDialogState {
                                                 .width(126.0)
                                                 .selected_text(curve_name(pick))
                                                 .show_ui(ui, |ui| {
-                                                    for v in 0..8u8 {
+                                                    for v in 0..7u8 {
                                                         ui.selectable_value(&mut pick, v, curve_name(v));
                                                     }
                                                 });
@@ -5760,7 +5767,6 @@ fn curve_name(shape: u8) -> &'static str {
         4 => tr_en("Oval (uçlar dik)", "Oval (steep ends)"),
         5 => tr_en("İlk ve son sıra", "First and last row"),
         6 => tr_en("Aynı sırada", "Same row"),
-        7 => tr_en("Aynı sırada kademeli", "Same row, staged"),
         _ => tr_en("Düz", "Straight"),
     }
 }
@@ -5771,7 +5777,7 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
         return Vec::new();
     }
     // Aynı sırada: tek çizgi kalır, bölünmez.
-    if shape == 6 || shape == 7 {
+    if shape == 6 {
         return Vec::new();
     }
     // İlk ve son sıra: 1. sırada ve son sırada doubling, aradakiler düz.

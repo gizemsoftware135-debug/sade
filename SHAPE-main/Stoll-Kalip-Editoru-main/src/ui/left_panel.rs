@@ -349,6 +349,12 @@ pub fn show_elements_strip(
                                             );
                                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                                         }
+                                        // Pencerenin dışında (başka EXE üzerinde) bırakma isteği.
+                                        if resp.drag_stopped() {
+                                            ui.ctx().data_mut(|d| {
+                                                d.insert_temp(egui::Id::new("eleman_disari_birak"), i)
+                                            });
+                                        }
                                         if resp.dragged() {
                                             if let Some(pointer_pos) = ui.ctx().pointer_latest_pos() {
                                                 let preview_rect = Rect::from_center_size(

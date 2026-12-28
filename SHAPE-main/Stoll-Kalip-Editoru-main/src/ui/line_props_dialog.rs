@@ -220,8 +220,10 @@ impl LinePropsDialogState {
     fn apply_pending_curve(&mut self, req: LinePropsRequest, doc: &mut FormDocument) {
         let rows = std::mem::take(&mut self.pending_curve);
         // Böl'den sonra değer elle değiştiyse eğri uygulanmaz.
+        // İlk ve son sıra: [1, boş sıralar, 1] (2 tur, arada eksiltmesiz parça).
+        let bos_ara = rows.len() == 3 && self.working.step_factor == 2;
         if rows.len() < 2
-            || rows.len() != self.working.step_factor.max(0) as usize
+            || (!bos_ara && rows.len() != self.working.step_factor.max(0) as usize)
             || rows.iter().sum::<i32>() != self.working.rows
         {
             return;
@@ -265,6 +267,13 @@ impl LinePropsDialogState {
                     line.rest_y = 0;
                     line.stitches = width * sign;
                     line.rows = r;
+                    // Aradaki sıralar boş: eksiltme ve doubling yok.
+                    if bos_ara && k == 1 {
+                        line.step_x = 0;
+                        line.stitches = 0;
+                        line.function = stoll_kalip_editoru::model::LineFunction::None;
+                        line.narrowing = None;
+                    }
                     stoll_kalip_editoru::math::units::recalc_line_from_steps(&mut line, &header);
                     if k > 0 {
                         // Yeni satırlar kendi kimliğini alır; nokta ve bağlantılar ilkinde kalır.
@@ -5759,7 +5768,11 @@ fn curve_rows(shape: u8, turns: i32, rows: i32) -> Vec<i32> {
     }
     // İlk ve son sıra: 1. sırada ve son sırada doubling, aradakiler düz.
     if shape == 5 {
-        return if turns == 2 { vec![1, rows - 1] } else { Vec::new() };
+        return match (turns, rows) {
+            (2, 2) => vec![1, 1],
+            (2, _) => vec![1, rows - 2, 1],
+            _ => Vec::new(),
+        };
     }
     // Ağırlık büyükse o tur daha çok sıra alır (daha dik).
     let weights: Vec<i64> = (0..i64::from(turns))

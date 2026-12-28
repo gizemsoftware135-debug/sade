@@ -6803,6 +6803,21 @@ impl eframe::App for KalipEditorApp {
             self.eleman_al();
         }
 
+        // Küçük resim başka bir editör penceresine sürüklenip bırakıldıysa gönder.
+        let birak_id = egui::Id::new("eleman_disari_birak");
+        let birakilan = ctx.data_mut(|d| {
+            let v = d.get_temp::<usize>(birak_id);
+            d.remove::<usize>(birak_id);
+            v
+        });
+        if let Some(idx) = birakilan {
+            self.eleman_surukle_birak(idx);
+        }
+        // Başka pencereden bize bırakılan eleman var mı?
+        if bize_birakildi() {
+            self.eleman_al();
+        }
+
                  let onizlenen = self
             .orijinal_onizleme
             .as_ref()
@@ -7773,6 +7788,25 @@ impl KalipEditorApp {
     }
 
 
+    /// Sürüklenen eleman başka bir editör penceresine bırakıldıysa ona gönderir.
+    fn eleman_surukle_birak(&mut self, idx: usize) {
+        let Some(hedef_pid) = imlec_altindaki_editor() else {
+            return;
+        };
+        let Some((_, txt)) = eleman_tasi_dosyalari() else {
+            return;
+        };
+        let _ = std::fs::remove_file(&txt);
+        self.state.selected_elem = idx;
+        self.eleman_gonder();
+        // txt yalnızca gönderme başarılıysa yeniden oluşur.
+        if txt.exists() {
+            if let Err(e) = std::fs::write(txt.with_file_name("eleman_hedef.txt"), hedef_pid.to_string()) {
+                self.state.set_status(e.to_string(), true);
+            }
+        }
+    }
+
     /// Diğer pencerenin gönderdiği elemanı, bu pencerede seçili olan elemanın yerine yazar.
     fn eleman_al(&mut self) {
         let Some((shp, txt)) = eleman_tasi_dosyalari() else {
@@ -7862,4 +7896,76 @@ impl KalipEditorApp {
             false,
         );
     }
+}
+
+/// Hedef dosyasında bu programın PID'i yazıyorsa dosyayı siler ve true döner.
+fn bize_birakildi() -> bool {
+    let Some((_, txt)) = eleman_tasi_dosyalari() else {
+        return false;
+    };
+    let hedef = txt.with_file_name("eleman_hedef.txt");
+    let Ok(icerik) = std::fs::read_to_string(&hedef) else {
+        return false;
+    };
+    if icerik.trim() != std::process::id().to_string() {
+        return false;
+    }
+    // 5 saniyeden eski istek geçersiz sayılır.
+    let taze = std::fs::metadata(&hedef)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|s| s.as_secs() < 5);
+    let _ = std::fs::remove_file(&hedef);
+    taze
+}
+
+/// İmlecin altında başka bir Stoll Kalıp Editörü penceresi varsa PID'ini döner.
+#[cfg(windows)]
+fn imlec_altindaki_editor() -> Option<u32> {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Nokta {
+        x: i32,
+        y: i32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(p: *mut Nokta) -> i32;
+        fn WindowFromPoint(p: Nokta) -> *mut c_void;
+        fn GetAncestor(h: *mut c_void, bayrak: u32) -> *mut c_void;
+        fn GetWindowThreadProcessId(h: *mut c_void, pid: *mut u32) -> u32;
+        fn GetWindowTextW(h: *mut c_void, metin: *mut u16, en_cok: i32) -> i32;
+    }
+
+    const GA_ROOT: u32 = 2;
+    unsafe {
+        let mut p = Nokta { x: 0, y: 0 };
+        if GetCursorPos(&mut p) == 0 {
+            return None;
+        }
+        let pencere = WindowFromPoint(p);
+        if pencere.is_null() {
+            return None;
+        }
+        let kok = GetAncestor(pencere, GA_ROOT);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(kok, &mut pid);
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let mut baslik = [0u16; 512];
+        let n = GetWindowTextW(kok, baslik.as_mut_ptr(), baslik.len() as i32).max(0) as usize;
+        String::from_utf16_lossy(&baslik[..n])
+            .contains("Stoll Kal")
+            .then_some(pid)
+    }
+}
+
+#[cfg(not(windows))]
+fn imlec_altindaki_editor() -> Option<u32> {
+    None
 }

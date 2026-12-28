@@ -109,11 +109,64 @@ impl PreviewCategory {
     }
 }
 
+/// Böl ayarlarında en son seçilen değerler (çizgiden bağımsız, program kapansa da kalır).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct SplitPrefs {
+    /// `Sıra (may)`; `None`: henüz seçilmedi, çizginin kendi sırası gösterilir.
+    rows: Option<i32>,
+    /// `Azami jakar`; `None`: henüz seçilmedi, çizginin kendi değeri gösterilir.
+    n: Option<i32>,
+    /// `Eğri` seçimi (0..=5).
+    shape: u8,
+}
+
+impl SplitPrefs {
+    fn path() -> Option<std::path::PathBuf> {
+        let base = std::env::var_os("APPDATA")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+        Some(base.join("stoll_kalip_editoru").join("bol_ayarlari.txt"))
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut it = text.trim().split(';');
+        let mut next = || it.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        let (rows, n, shape) = (next(), next(), next());
+        Self {
+            rows: (rows > 0).then_some(rows),
+            n: (n > 0).then_some(n),
+            shape: shape.clamp(0, 5) as u8,
+        }
+    }
+
+    fn encode(&self) -> String {
+        format!("{};{};{}", self.rows.unwrap_or(0), self.n.unwrap_or(0), self.shape)
+    }
+
+    fn load() -> Self {
+        Self::path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| Self::parse(&t))
+            .unwrap_or_default()
+    }
+
+    /// Yazılamazsa sessizce geçilir; değerler program açıkken yine hatırlanır.
+    fn save(&self) {
+        let Some(path) = Self::path() else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, self.encode());
+    }
+}
+
 /// Modal 8-tab Line Properties Dialog (`M3_LinePropSheet`, `DIALOG 4266`–`4273`,
 /// Screenshots `222026.png`–`222125.png`).
 pub struct LinePropsDialogState {
     /// Eğri ile bölmede her turun sıra sayısı (boş: eğri yok).
     pending_curve: Vec<i32>,
+    /// `Sıra (may)`, `Azami jakar` ve `Eğri` için son seçimler.
+    split_prefs: SplitPrefs,
     active_req: Option<LinePropsRequest>,
     /// Snapshot of original `LineSegment` to track dirty state for `Uygula` enablement (`DLG-09`).
     original: LineSegment,
@@ -190,6 +243,7 @@ impl Default for LinePropsDialogState {
             bind_off_type_idx: 0,
             selected_conn_idx: None,
             pending_curve: Vec::new(),
+            split_prefs: SplitPrefs::load(),
             resolved_cache: HashMap::new(),
             texture_cache: HashMap::new(),
             cached_cat_choices: None,
@@ -2056,13 +2110,9 @@ impl LinePropsDialogState {
                                             egui::RichText::new(tr_en("Sıra (may):", "Rows:"))
                                                 .font(regular_font(10.5)),
                                         );
-                                        let rows_id = ui.id().with((
-                                            "lp_split_rows",
-                                            self.working.guid_id.as_str(),
-                                            self.working.rows,
-                                        ));
-                                        let mut split_rows: i32 = ui
-                                            .data(|d| d.get_temp(rows_id))
+                                        let mut split_rows: i32 = self
+                                            .split_prefs
+                                            .rows
                                             .unwrap_or(self.working.rows.max(1));
                                         if ui
                                             .add_sized(
@@ -2072,12 +2122,12 @@ impl LinePropsDialogState {
                                             .changed()
                                         {
                                             split_rows = split_rows.clamp(1, 9999);
-                                            ui.data_mut(|d| d.insert_temp(rows_id, split_rows));
+                                            self.split_prefs.rows = Some(split_rows);
+                                            self.split_prefs.save();
                                         }
                                         ui.end_row();
 
-                                        let shape_id = egui::Id::new("lp_split_shape_value");
-                                        let shape: u8 = ui.data(|d| d.get_temp(shape_id)).unwrap_or(0);
+                                        let shape: u8 = self.split_prefs.shape;
                                         // toplam = azami jakar x doubling jakar x tur  (24 = 6 x 2 x 2)
                                         ui.label(
                                             egui::RichText::new(tr_en("Azami jakar:", "Max jacquard:"))
@@ -2086,16 +2136,9 @@ impl LinePropsDialogState {
                                         ui.horizontal(|ui| {
                                             let total = self.working.stitches.abs();
                                             let jakar = dbl.racking as i32;
-                                            // Kutu her zaman bu çizginin şu anki değerinden başlar (eski yazılan sayı kalmaz)
-                                            let id = ui.id().with((
-                                                "lp_split_n",
-                                                self.working.guid_id.as_str(),
-                                                self.working.step_x,
-                                                self.working.step_factor,
-                                                jakar,
-                                            ));
+                                            // Son seçilen değer; hiç seçilmediyse çizginin şu anki değeri
                                             let current = (self.working.step_x.abs() / jakar).max(1);
-                                            let mut n: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(current);
+                                            let mut n: i32 = self.split_prefs.n.unwrap_or(current);
                                             let n_changed = ui
                                                 .add_sized(
                                                     vec2(40.0, 20.0),
@@ -2104,7 +2147,8 @@ impl LinePropsDialogState {
                                                 .changed();
                                             n = n.clamp(1, total.max(1));
                                             if n_changed {
-                                                ui.data_mut(|d| d.insert_temp(id, n));
+                                                self.split_prefs.n = Some(n);
+                                                self.split_prefs.save();
                                             }
                                             // Bir turda kırılan iğne: 6 x 2 = 12
                                             let mut width = n.saturating_mul(jakar);
@@ -2189,7 +2233,10 @@ impl LinePropsDialogState {
                                                         ui.selectable_value(&mut pick, v, curve_name(v));
                                                     }
                                                 });
-                                            ui.data_mut(|d| d.insert_temp(shape_id, pick));
+                                            if pick != shape {
+                                                self.split_prefs.shape = pick;
+                                                self.split_prefs.save();
+                                            }
                                             let (turns, width): (i32, i32) = ui
                                                 .data(|d| d.get_temp(egui::Id::new("lp_split_preview")))
                                                 .unwrap_or((0, 0));

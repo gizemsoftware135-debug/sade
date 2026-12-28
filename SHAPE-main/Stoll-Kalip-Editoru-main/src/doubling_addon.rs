@@ -1165,17 +1165,6 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.patch_rel(jsp_mr_ok, va_mr_ok);
     a.emit(&[0x89, 0x4d, 0x44]); // [ebp+0x44] = m_right_eff
 
-    // 4'lü jakar kırma: ikon 4 iğne kaplar ve sağ kenara doğru 3 iğne taşar (deneme).
-    // Sağ kenar payına 3 eklenir; has_custom = 1 ile (1, 1) kenar denemesi atlanır.
-  // YENİ (BINFIRME.txt)
-a.emit(&[0x83, 0x7d, 0x5c, 0x04]); // cmp dword [ebp+0x5c], 4 (rack)
-let jsp_r4_skip = a.jmp_placeholder(&[0x0f, 0x85]); // jne .after_r4
-a.emit(&[0x83, 0x45, 0x40, 0x01]); // add dword [ebp+0x40], 1 (m_left_eff)
-a.emit(&[0x83, 0x45, 0x44, 0x01]); // add dword [ebp+0x44], 1 (m_right_eff)
-let va_r4_skip = a.cur_va();
-a.patch_rel(jsp_r4_skip, va_r4_skip);
-
-
     // Load side bounds, dx, opp width/dx, and full_span flag
     a.emit(&[0x8b, 0xbb]); a.emit_i32(-0x6084); // mov edi, [ebx - 0x6084]
     a.emit(&[0x83, 0x7d, 0x00, 0x00]); // cmp [ebp+0], 0
@@ -1793,29 +1782,18 @@ a.patch_rel(jsp_r4_skip, va_r4_skip);
     a.patch_rel(jpl_ucap, va_pl_ucap);
     a.patch_rel(jpl_ucap2, va_pl_ucap);
     a.patch_rel(jpl_ucap3, va_pl_ucap);
-  a.emit(&[0x89, 0xf0, 0x0f, 0xaf, 0xc3]); // eax = M * g_base (used)
+    a.emit(&[0x89, 0xf0, 0x0f, 0xaf, 0xc3]); // eax = M * g_base (used)
     a.emit(&[0x8b, 0x4d, 0x58, 0x29, 0xc1]); // ecx = leftover = L - used
     a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
     let jpl_u_fs = a.jmp_placeholder(&[0x0f, 0x85]);
     a.emit(&[0x31, 0xc9]); // pad_lo = 0
     let jpl_u_d = a.jmp_placeholder(&[0xe9]);
     let va_u_fs = a.cur_va(); a.patch_rel(jpl_u_fs, va_u_fs);
-    a.emit(&[0x83, 0x7d, 0x00, 0x00]); // is_right?
-    let jpl_u_r = a.jmp_placeholder(&[0x0f, 0x85]);
-    a.emit(&[0xd1, 0xe9]); // Sol: pad_lo = leftover >> 1
-    let jpl_u_done = a.jmp_placeholder(&[0xe9]);
-    let va_u_r = a.cur_va(); a.patch_rel(jpl_u_r, va_u_r);
-    // Sağ: leftover'ı pad_lo'ya ver ve g_base'i gmin'in altına düşmeyecek şekilde 1 adım daralt
-    a.emit(&[0x89, 0xc9]); // pad_lo = leftover
-    a.emit(&[0x8b, 0x5d, 0x2c]); // ebx = g_base
-    a.emit(&[0x3b, 0x5d, 0x24]); // cmp g_base, gmin
-    let jpl_u_gok = a.jmp_placeholder(&[0x0f, 0x8e]);
-    a.emit(&[0x2b, 0x5d, 0x28]); // ebx = g_base - d
-    let va_u_gok = a.cur_va(); a.patch_rel(jpl_u_gok, va_u_gok);
-    let va_u_done = a.cur_va(); a.patch_rel(jpl_u_d, va_u_done); a.patch_rel(jpl_u_done, va_u_done);
-    a.emit(&[0x8b, 0x45, 0x1c, 0x0f, 0xaf, 0xc3, 0x01, 0xc8]); // eax = j * g_base_eff + pad_lo
+    a.emit(&[0xd1, 0xe9]); // pad_lo = leftover >> 1
+    let va_u_d = a.cur_va(); a.patch_rel(jpl_u_d, va_u_d);
+    a.emit(&[0x8b, 0x45, 0x1c, 0x0f, 0xaf, 0xc3, 0x01, 0xc8]); // eax = j * g_base + pad_lo
 
-     // Apply direction (Left: hi - off, Right: lo + off)
+    // Apply direction (Left: hi - off, Right: lo + off)
     let va_pl_have_off = a.cur_va();
     a.patch_rel(jpl_have_off1, va_pl_have_off);
     a.patch_rel(jpl_have_off2, va_pl_have_off);
@@ -1827,28 +1805,18 @@ a.patch_rel(jsp_r4_skip, va_r4_skip);
     let va_sp_pr = a.cur_va(); a.patch_rel(jsp_pr, va_sp_pr);
     a.emit(&[0x8b, 0x4d, 0x50, 0x01, 0xc1]); // Right: ecx = lo + off
 
-    // Apply shift and clamp to [lo, hi] (fallback to [S, E] when full_span == 0)
+    // Apply shift and clamp to [S, E]
     let va_sp_as = a.cur_va();
     a.patch_rel(jsp_as, va_sp_as);
     a.patch_rel(jpl_n1_d1, va_sp_as);
     a.patch_rel(jpl_n1_d2, va_sp_as);
     a.patch_rel(jpl_n1_d3, va_sp_as);
     a.emit(&[0x03, 0x4d, 0x08]); // add ecx, [ebp+0x08] (shift)
-    a.emit(&[0x8b, 0x45, 0x50]); // eax = lo ([ebp+0x50])
-    a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
-    let jsp_lim_fs = a.jmp_placeholder(&[0x0f, 0x85]);
-    a.emit(&[0x8b, 0x45, 0x0c]); // eax = S
-    let va_lim_fs = a.cur_va(); a.patch_rel(jsp_lim_fs, va_lim_fs);
-    a.emit(&[0x39, 0xc1]); // cmp ecx, min_bound
+    a.emit(&[0x8b, 0x45, 0x0c, 0x39, 0xc1]); // cmp ecx, S
     let jsp_c1 = a.jmp_placeholder(&[0x0f, 0x8d]);
     a.emit(&[0x89, 0xc1]);
     let va_sp_c1 = a.cur_va(); a.patch_rel(jsp_c1, va_sp_c1);
-    a.emit(&[0x8b, 0x45, 0x54]); // eax = hi ([ebp+0x54])
-    a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
-    let jsp_lim_hi_fs = a.jmp_placeholder(&[0x0f, 0x85]);
-    a.emit(&[0x8b, 0x45, 0x10]); // eax = E
-    let va_lim_hi_fs = a.cur_va(); a.patch_rel(jsp_lim_hi_fs, va_lim_hi_fs);
-    a.emit(&[0x39, 0xc1]); // cmp ecx, max_bound
+    a.emit(&[0x8b, 0x45, 0x10, 0x39, 0xc1]); // cmp ecx, E
     let jsp_c2 = a.jmp_placeholder(&[0x0f, 0x8e]);
     a.emit(&[0x89, 0xc1]);
     let va_sp_c2 = a.cur_va(); a.patch_rel(jsp_c2, va_sp_c2);

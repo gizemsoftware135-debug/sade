@@ -29,7 +29,8 @@ const CAVE_RVA: u32 = 0x0012_1000;
 const CAVE_VA: u32 = IMAGE_BASE + CAVE_RVA;
 const CAVE_RAW_OFF: usize = 0x0011_b200;
 const CAVE_TOTAL_LEN: usize = 0x2000; // 8192 bytes in dedicated `.klpd` section, 0 relocs
-const MARKER_BYTES: &[u8; 8] = b"KLPD28\0\0";
+const MARKER_BYTES: &[u8; 8] = b"KLPD29\0\0";
+const MARKER_BYTES_V28: &[u8; 8] = b"KLPD28\0\0";
 const MARKER_BYTES_V27: &[u8; 8] = b"KLPD27\0\0";
 const MARKER_BYTES_V26: &[u8; 8] = b"KLPD26\0\0";
 const MARKER_BYTES_V25: &[u8; 8] = b"KLPD25\0\0";
@@ -243,6 +244,7 @@ fn file_has_any_klpd_marker(path: &Path) -> bool {
     matches!(
         read_marker_at_tail(path).as_ref(),
         Some(MARKER_BYTES)
+            | Some(MARKER_BYTES_V28)
             | Some(MARKER_BYTES_V27)
             | Some(MARKER_BYTES_V26)
             | Some(MARKER_BYTES_V25)

@@ -956,7 +956,7 @@ fn line_course_spans(lines: &[LineSegment]) -> Vec<(i32, i32)> {
 }
 
 /// True when a doubling line can safely read/write packed left/right exclusion margins in
-/// `fade_out.offset_x` (add-on coded lines `10..=989` with non-negative `offset_x`).
+/// `fade_out.offset_x` (add-on coded lines `10..=793` with non-negative `offset_x`).
 /// Note: Stoll `.shp` files routinely populate `[Ausblenden]` with default `[ModuleArt]` entries
 /// on every line, so `f.modules` being non-empty is completely normal on `Funktion = 1` lines.
 pub fn can_use_doubling_margins(line: &LineSegment) -> bool {
@@ -964,7 +964,7 @@ pub fn can_use_doubling_margins(line: &LineSegment) -> bool {
         && line
             .narrowing
             .as_ref()
-            .is_some_and(|n| (10..=989).contains(&n.stitch_count))
+            .is_some_and(|n| (10..=793).contains(&n.stitch_count))
         && line.fade_out.as_ref().is_none_or(|f| f.offset_x >= 0)
 }
 
@@ -1022,7 +1022,7 @@ fn flip_doubling_line_horiz(l: &mut LineSegment) {
         }
     }
     if let Some(ref mut nr) = l.narrowing {
-        if (10..=989).contains(&nr.stitch_count) {
+        if (10..=793).contains(&nr.stitch_count) {
             let mut s = crate::model::DoublingSettings::decode_from_stitch_count(nr.stitch_count);
             if s.shift != 0 {
                 s.shift = -s.shift;

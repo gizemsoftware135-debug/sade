@@ -5544,18 +5544,12 @@ fn show_side_menu(
                         KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
-                    ui.add_space(8.0);
                     if side_m1g_button(ui) {
                         KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
                         KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
-                    if side_button(
-                        ui,
-                        tr_en("M1'DEN KALIP AL (K)", "GET SHAPE FROM M1 (K)"),
-                        teal,
-                        true,
-                    ) {
+                    if side_m1k_button(ui) {
                         KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
                         KAPANISTA_M1_K.store(true, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
@@ -6320,6 +6314,27 @@ fn side_kapat_button(ui: &mut egui::Ui) -> bool {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         tr_en("PROGRAMI KAPAT", "CLOSE PROGRAM"),
+        bold_font(11.5),
+        Color32::WHITE,
+    );
+    resp.clicked()
+}
+
+/// Royal blue dolgulu `M1'DEN KALIP AL (K)` düğmesi.
+fn side_m1k_button(ui: &mut egui::Ui) -> bool {
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let bg = if resp.hovered() {
+        Color32::from_rgb(0x5A, 0x82, 0xFF)
+    } else {
+        Color32::from_rgb(0x41, 0x69, 0xE1)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, ui_radius(6), bg);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        tr_en("M1'DEN KALIP AL (K)", "GET SHAPE FROM M1 (K)"),
         bold_font(11.5),
         Color32::WHITE,
     );

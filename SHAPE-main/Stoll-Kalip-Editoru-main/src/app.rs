@@ -5541,7 +5541,7 @@ fn show_side_menu(
                         actions.push(AppAction::Exit);
                     }
                     ui.add_space(8.0);
-                    if side_m1g_button(ui, teal) {
+                    if side_m1g_button(ui) {
                         KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
@@ -6269,74 +6269,24 @@ fn side_button(ui: &mut egui::Ui, label: &str, accent: Color32, enabled: bool) -
     resp.clicked()
 }
 
-/// `Kapat + M1plus G` düğmesinin rengini tutan dosya (`r;g;b`).
-fn m1g_renk_yolu() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA")?;
-    Some(
-        std::path::PathBuf::from(base)
-            .join("stoll_kalip_editoru")
-            .join("m1g_renk.txt"),
-    )
-}
-
-/// Seçilen renkle dolu `Kapat + M1plus G` düğmesi ve altında renk seçici.
-fn side_m1g_button(ui: &mut egui::Ui, varsayilan: Color32) -> bool {
-    let id = egui::Id::new("m1g_buton_rengi");
-    let mut rgb: [u8; 3] = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
-        m1g_renk_yolu()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| {
-                let v: Vec<u8> = t.trim().split(';').filter_map(|x| x.parse().ok()).collect();
-                <[u8; 3]>::try_from(v).ok()
-            })
-            .unwrap_or([varsayilan.r(), varsayilan.g(), varsayilan.b()])
-    });
-
+/// Turuncu dolgulu `Kapat + M1plus G` düğmesi.
+fn side_m1g_button(ui: &mut egui::Ui) -> bool {
     let (rect, resp) =
         ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
-    let [r, g, b] = rgb;
-    let bg = Color32::from_rgb(r, g, b);
-    // Açık renkte siyah, koyu renkte beyaz yazı
-    let parlaklik = 299 * r as u32 + 587 * g as u32 + 114 * b as u32;
-    let yazi = if parlaklik > 150_000 {
-        Color32::BLACK
+    let bg = if resp.hovered() {
+        Color32::from_rgb(0xF9, 0x73, 0x16)
     } else {
-        Color32::WHITE
+        Color32::from_rgb(0xD9, 0x5F, 0x02)
     };
     let painter = ui.painter();
     painter.rect_filled(rect, ui_radius(6), bg);
-    if resp.hovered() {
-        painter.rect_stroke(
-            rect,
-            ui_radius(6),
-            Stroke::new(2.0_f32, Color32::WHITE),
-            egui::StrokeKind::Inside,
-        );
-    }
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         tr_en("Kapat + M1plus G", "Close + M1plus G"),
         bold_font(11.5),
-        yazi,
+        Color32::WHITE,
     );
-
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(tr_en("Buton rengi:", "Button color:"))
-                .font(regular_font(10.5))
-                .color(Color32::WHITE),
-        );
-        if ui.color_edit_button_srgb(&mut rgb).changed() {
-            if let Some(path) = m1g_renk_yolu() {
-                if let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = std::fs::write(path, format!("{};{};{}", rgb[0], rgb[1], rgb[2]));
-            }
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(id, rgb));
     resp.clicked()
 }
 

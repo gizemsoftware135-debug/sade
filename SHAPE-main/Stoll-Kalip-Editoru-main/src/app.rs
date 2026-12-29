@@ -93,10 +93,12 @@ impl CaptureSequence {
 
 /// "Kapat + M1plus G" seçildiyse true olur; program kapanırken G tuşu gönderilir.
 static KAPANISTA_M1_G: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// "M1'den kalıp al" seçildiyse true olur; program kapanırken K tuşu gönderilir.
+static KAPANISTA_M1_K: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Gizli bir PowerShell başlatır: bu program kapanınca m1.exe (M1plus)
-/// penceresini öne getirir ve G tuşuna basar.
-fn m1plus_g_tusu_gonder() {
+/// penceresini öne getirir ve verilen tuşa (G ya da K) basar.
+fn m1plus_tusu_gonder(tus: char) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -109,8 +111,9 @@ fn m1plus_g_tusu_gonder() {
              $m = Get-Process -Name 'm1' | Where-Object {{ $_.MainWindowHandle -ne 0 }} | \
                   Select-Object -First 1; \
              if ($m) {{ $w = New-Object -ComObject WScript.Shell; \
-                 if ($w.AppActivate($m.Id)) {{ Start-Sleep -Milliseconds 300; $w.SendKeys('g') }} }}",
-            std::process::id()
+                 if ($w.AppActivate($m.Id)) {{ Start-Sleep -Milliseconds 300; $w.SendKeys('{}') }} }}",
+            std::process::id(),
+            tus
         );
 
         let _ = std::process::Command::new("powershell.exe")
@@ -5538,11 +5541,23 @@ fn show_side_menu(
                     // İki ayrı kapatma düğmesi: biri yalnız kapatır, diğeri M1plus'ta G'ye basar.
                     if side_kapat_button(ui) {
                         KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+                        KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
                     ui.add_space(8.0);
                     if side_m1g_button(ui) {
                         KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
+                        KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
+                        actions.push(AppAction::Exit);
+                    }
+                    if side_button(
+                        ui,
+                        tr_en("M1'DEN KALIP AL (K)", "GET SHAPE FROM M1 (K)"),
+                        teal,
+                        true,
+                    ) {
+                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+                        KAPANISTA_M1_K.store(true, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
 
@@ -6506,7 +6521,11 @@ impl eframe::App for KalipEditorApp {
         self.persist_window_settings_now();
         // "Kapat + M1plus G" seçildiyse kapanırken G tuşunu gönder.
         if KAPANISTA_M1_G.load(std::sync::atomic::Ordering::Relaxed) {
-            m1plus_g_tusu_gonder();
+            m1plus_tusu_gonder('g');
+        }
+        // "M1'den kalıp al" seçildiyse K: M1plus kalıbı yeni açılan editöre verir.
+        if KAPANISTA_M1_K.load(std::sync::atomic::Ordering::Relaxed) {
+            m1plus_tusu_gonder('k');
         }
     }
 
@@ -6531,6 +6550,7 @@ impl eframe::App for KalipEditorApp {
             && self.pending_after_focus_flush.is_none()
         {
             KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+            KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Intercept OS window close when document has unsaved edits (flush active grid & focused inputs first!)

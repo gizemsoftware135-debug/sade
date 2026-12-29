@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{vec2, Color32, CornerRadius, Frame, Margin, Key, Modifiers, Stroke};
@@ -32,9 +32,7 @@ use stoll_kalip_editoru::m1_integration::{
     discover_m1_installations_fast, install_our_editor_to_m1, is_running_inside_m1_bin,
     M1EditorStatus, M1Installation,
 };
-use stoll_kalip_editoru::updater::{
-    compute_daily_telemetry_token, send_daily_telemetry_ping, CURRENT_VERSION,
-};
+use stoll_kalip_editoru::updater::CURRENT_VERSION;
 
 /// Sol panelden Sol/Sağ çizgiler tablosuna sürüklenen elemanın indeksi.
 /// left_panel.rs içinde: ui.dnd_drag_source(id, crate::app::ElementDragPayload(idx), |ui| {...})
@@ -273,7 +271,6 @@ pub struct KalipEditorApp {
     pub curve_editor_dlg: CurveEditorDialogState,
     pub point_multiply_dlg: PointMultiplyDialogState,
     pub format_convert_dlg: FormatConvertDialogState,
-    telemetry_done_day: Arc<Mutex<Option<String>>>,
     m1_prompt_targets: Vec<M1Installation>,
     cached_geom: Option<(FormHeader, Vec<ShapeElement>, Arc<DocumentGeometry>)>,
     /// "Orijinal Kopyalar" penceresinde seçili kopyanın ön izleme belgesi (asıl belgeden bağımsız).
@@ -427,32 +424,7 @@ impl KalipEditorApp {
             state.selected_preset_idx = max_p - 1;
         }
 
-        let telemetry_done_day = Arc::new(Mutex::new(None));
         let capture = CaptureSequence::from_env();
-        let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
-        if capture.is_none()
-            && state.user_settings.telemetry_opt_out_version.as_deref() != Some(CURRENT_VERSION)
-        {
-            if state.user_settings.telemetry_client_id.is_none() {
-                state.user_settings.telemetry_client_id = Some(uuid::Uuid::new_v4().to_string());
-                let _ = state.user_settings.save();
-            }
-            if state.user_settings.last_telemetry_date.as_deref() != Some(today_str.as_str()) {
-                if let Some(ref cid) = state.user_settings.telemetry_client_id {
-                    let token = compute_daily_telemetry_token(cid, &today_str);
-                    let slot = Arc::clone(&telemetry_done_day);
-                    let day_clone = today_str.clone();
-                    std::thread::spawn(move || {
-                        if send_daily_telemetry_ping(&token, CURRENT_VERSION).is_ok() {
-                            if let Ok(mut guard) = slot.lock() {
-                                *guard = Some(day_clone);
-                            }
-                        }
-                    });
-                }
-            }
-        }
-
         let mut m1_prompt_targets = Vec::new();
         if capture.is_none()
             && !is_running_inside_m1_bin()
@@ -518,7 +490,6 @@ impl KalipEditorApp {
             curve_editor_dlg: CurveEditorDialogState::default(),
             point_multiply_dlg: PointMultiplyDialogState::default(),
             format_convert_dlg: FormatConvertDialogState::default(),
-            telemetry_done_day,
             m1_prompt_targets,
             cached_geom: None,
             orijinal_onizleme: None,
@@ -4562,30 +4533,6 @@ impl KalipEditorApp {
 
                     ui.add_space(8.0);
 
-                    // Per-version anonymous telemetry opt-in/out checkbox
-                    let mut telemetry_on =
-                        self.state.user_settings.telemetry_opt_out_version.as_deref()
-                            != Some(CURRENT_VERSION);
-                    let prev_telemetry_on = telemetry_on;
-                    win32_checkbox(
-                        ui,
-                        &mut telemetry_on,
-                        tr_en(
-                            "Anonim kullanım istatistiği gönder (günde 1 kez: sürüm, ülke/şehir; kişisel veri içermez)",
-                            "Send anonymous usage statistics (once daily: version, country/city; no personal data)",
-                        ),
-                    );
-                    if telemetry_on != prev_telemetry_on {
-                        self.state.user_settings.telemetry_opt_out_version = if telemetry_on {
-                            None
-                        } else {
-                            Some(CURRENT_VERSION.to_string())
-                        };
-                        if self.capture.is_none() {
-                            let _ = self.state.user_settings.save();
-                        }
-                    }
-
                     ui.add_space(10.0);
 
                     // Bottom bar: Tamam
@@ -5594,7 +5541,7 @@ fn show_side_menu(
                         actions.push(AppAction::Exit);
                     }
                     ui.add_space(8.0);
-                    if side_button(ui, tr_en("Kapat + M1plus G", "Close + M1plus G"), teal, true) {
+                    if side_m1g_button(ui, teal) {
                         KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
                         actions.push(AppAction::Exit);
                     }
@@ -6322,6 +6269,77 @@ fn side_button(ui: &mut egui::Ui, label: &str, accent: Color32, enabled: bool) -
     resp.clicked()
 }
 
+/// `Kapat + M1plus G` düğmesinin rengini tutan dosya (`r;g;b`).
+fn m1g_renk_yolu() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA")?;
+    Some(
+        std::path::PathBuf::from(base)
+            .join("stoll_kalip_editoru")
+            .join("m1g_renk.txt"),
+    )
+}
+
+/// Seçilen renkle dolu `Kapat + M1plus G` düğmesi ve altında renk seçici.
+fn side_m1g_button(ui: &mut egui::Ui, varsayilan: Color32) -> bool {
+    let id = egui::Id::new("m1g_buton_rengi");
+    let mut rgb: [u8; 3] = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
+        m1g_renk_yolu()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| {
+                let v: Vec<u8> = t.trim().split(';').filter_map(|x| x.parse().ok()).collect();
+                <[u8; 3]>::try_from(v).ok()
+            })
+            .unwrap_or([varsayilan.r(), varsayilan.g(), varsayilan.b()])
+    });
+
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let [r, g, b] = rgb;
+    let bg = Color32::from_rgb(r, g, b);
+    // Açık renkte siyah, koyu renkte beyaz yazı
+    let parlaklik = 299 * r as u32 + 587 * g as u32 + 114 * b as u32;
+    let yazi = if parlaklik > 150_000 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, ui_radius(6), bg);
+    if resp.hovered() {
+        painter.rect_stroke(
+            rect,
+            ui_radius(6),
+            Stroke::new(2.0_f32, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    }
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        tr_en("Kapat + M1plus G", "Close + M1plus G"),
+        bold_font(11.5),
+        yazi,
+    );
+
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(tr_en("Buton rengi:", "Button color:"))
+                .font(regular_font(10.5))
+                .color(Color32::WHITE),
+        );
+        if ui.color_edit_button_srgb(&mut rgb).changed() {
+            if let Some(path) = m1g_renk_yolu() {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(path, format!("{};{};{}", rgb[0], rgb[1], rgb[2]));
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, rgb));
+    resp.clicked()
+}
+
 /// Analog kadran, dijital saat ve tarih (Türkiye saati, UTC+3).
 fn side_clock(ui: &mut egui::Ui) {
     ui.ctx().request_repaint_after(Duration::from_millis(500));
@@ -6526,15 +6544,6 @@ impl eframe::App for KalipEditorApp {
             self.execute_actions_now(ctx, vec![deferred]);
         }
         self.sync_window_title(ctx);
-
-        if let Ok(mut guard) = self.telemetry_done_day.try_lock() {
-            if let Some(day) = guard.take() {
-                self.state.user_settings.last_telemetry_date = Some(day);
-                if self.capture.is_none() {
-                    let _ = self.state.user_settings.save();
-                }
-            }
-        }
 
         if self.capture.is_none() && !self.apply_startup_window_placement(ctx) {
             self.track_window_geometry(ctx);

@@ -118,6 +118,10 @@ struct SplitPrefs {
     n: Option<i32>,
     /// `Eğri` seçimi (0..=5).
     shape: u8,
+    /// Son uygulanan doubling ayarı (jakar kırma, rapor, eşit yay, kaydırma).
+    code: Option<i32>,
+    /// Son uygulanan `Soldan` / `Sağdan` kenar ve sıralı doubling ayarı.
+    ox: Option<i32>,
 }
 
 impl SplitPrefs {
@@ -130,17 +134,26 @@ impl SplitPrefs {
 
     fn parse(text: &str) -> Self {
         let mut it = text.trim().split(';');
-        let mut next = || it.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
-        let (rows, n, shape) = (next(), next(), next());
+        let mut next = || it.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(-1);
+        let (rows, n, shape, code, ox) = (next(), next(), next(), next(), next());
         Self {
             rows: (rows > 0).then_some(rows),
             n: (n > 0).then_some(n),
             shape: shape.clamp(0, 5) as u8,
+            code: (10..=793).contains(&code).then_some(code),
+            ox: (ox >= 0).then_some(ox),
         }
     }
 
     fn encode(&self) -> String {
-        format!("{};{};{}", self.rows.unwrap_or(0), self.n.unwrap_or(0), self.shape)
+        format!(
+            "{};{};{};{};{}",
+            self.rows.unwrap_or(0),
+            self.n.unwrap_or(0),
+            self.shape,
+            self.code.unwrap_or(0),
+            self.ox.unwrap_or(-1)
+        )
     }
 
     fn load() -> Self {
@@ -387,6 +400,16 @@ impl LinePropsDialogState {
             LineSide::Left => tr_en("Sol çizgiler", "Left lines"),
             LineSide::Right => tr_en("Sağ çizgiler", "Right lines"),
         };
+        if self.working.function == LineFunction::NarrowingMulti {
+            if let Some(code) = self.working.narrowing.as_ref().map(|n| n.stitch_count) {
+                if (10..=793).contains(&code) {
+                    self.split_prefs.code = Some(code);
+                    let ox = self.working.fade_out.as_ref().map_or(0, |f| f.offset_x);
+                    self.split_prefs.ox = Some(ox.max(0));
+                    self.split_prefs.save();
+                }
+            }
+        }
         undo.push(tr_en("Çizgi özellikleri", "Line properties"), doc);
         for (guid, name) in self.pending_local_modules.drain(..) {
             let norm = normalize_guid(&guid);
@@ -1472,9 +1495,18 @@ impl LinePropsDialogState {
                         if self.doubling_addon_active.unwrap_or(false)
                             && !(10..=793).contains(&nar.stitch_count)
                         {
-                            nar.stitch_count = self.default_doubling_code;
+                            nar.stitch_count =
+                                self.split_prefs.code.unwrap_or(self.default_doubling_code);
+                            if let Some(ox) = self.split_prefs.ox.filter(|&v| v > 0) {
+                                self.working
+                                    .fade_out
+                                    .get_or_insert_with(Default::default)
+                                    .offset_x = ox;
+                                self.working.ensure_child_slot(KanteChildSlot::FadeOut);
+                            }
                         }
                         if self.doubling_addon_active.unwrap_or(false)
+                            && self.split_prefs.ox.is_none()
                             && self.default_doubling_seq
                             && prev_func != LineFunction::NarrowingMulti
                         {
@@ -2200,6 +2232,9 @@ impl LinePropsDialogState {
                                                     tr_en("Kırma sırası", "Racking steps")
                                                 ));
                                             if resp.clicked() {
+                                                self.split_prefs.rows = Some(split_rows);
+                                                self.split_prefs.n = Some(n);
+                                                self.split_prefs.save();
                                                 let factor = total / width;
                                                 self.working.step_x = width * self.working.stitches.signum();
                                                 self.working.step_factor = factor;
@@ -2580,9 +2615,19 @@ impl LinePropsDialogState {
                                 && addon_active
                             {
                                 if !(10..=793).contains(&props.stitch_count) {
-                                    props.stitch_count = self.default_doubling_code;
+                                    props.stitch_count =
+                                        self.split_prefs.code.unwrap_or(self.default_doubling_code);
+                                    if let Some(ox) = self.split_prefs.ox.filter(|&v| v > 0) {
+                                        self.working
+                                            .fade_out
+                                            .get_or_insert_with(
+                                                stoll_kalip_editoru::model::FadeOutProps::default,
+                                            )
+                                            .offset_x = ox;
+                                        self.working.ensure_child_slot(KanteChildSlot::FadeOut);
+                                    }
                                 }
-                                if self.default_doubling_seq {
+                                if self.split_prefs.ox.is_none() && self.default_doubling_seq {
                                     let cur_ox = self
                                         .working
                                         .fade_out

@@ -33,6 +33,27 @@ enum StepAxisMode {
     Height,
 }
 
+/// Geri al / ileri al için kavis editörünün düzenlenebilir durumunun kopyası.
+#[derive(Debug, Clone, PartialEq)]
+struct CurveSnapshot {
+    curve_form: CurveForm,
+    active_formula: Option<CurveForm>,
+    reverse_j_active: bool,
+    has_chosen_formula: bool,
+    steps: Vec<CurveStep>,
+    target_dx: i32,
+    target_dy: i32,
+    step_axis_mode: StepAxisMode,
+    step_x_mag: i32,
+    step_y_mag: i32,
+    even_courses: bool,
+    row_multiple: i32,
+    single_system: bool,
+    min_step_height: i32,
+    j_depth: i32,
+    control_points: Vec<(f64, f64)>,
+}
+
 /// Modal `Çizgi editörü` (`DIALOG 4265`) for editing `[Kurve]` / `[KurvenLinie]` curve steps
 /// with exact Stoll formulas (`Line`, `J-Curve`, `S-Curve`, `Reverse J-Curve`, `User Curve`),
 /// `.FormCurve` load/save, multi-row grouping, and live 2D staircase plot.
@@ -122,6 +143,10 @@ pub struct CurveEditorDialogState {
     curve_row_height: Option<f32>,
     /// Bold cell values toggle synced from `settings.ini`.
     bold_grid_values: bool,
+    /// Son kaydedilen durum ile geri al / ileri al yığınları (pencere açıkken).
+    history_last: Option<CurveSnapshot>,
+    undo_steps: Vec<CurveSnapshot>,
+    redo_steps: Vec<CurveSnapshot>,
 }
 
 impl Default for CurveEditorDialogState {
@@ -176,11 +201,102 @@ impl Default for CurveEditorDialogState {
             last_vp_always_on_top: None,
             curve_row_height: None,
             bold_grid_values: false,
+            history_last: None,
+            undo_steps: Vec::new(),
+            redo_steps: Vec::new(),
         }
     }
 }
 
 impl CurveEditorDialogState {
+    fn snapshot(&self) -> CurveSnapshot {
+        CurveSnapshot {
+            curve_form: self.curve_form,
+            active_formula: self.active_formula,
+            reverse_j_active: self.reverse_j_active,
+            has_chosen_formula: self.has_chosen_formula,
+            steps: self.steps.clone(),
+            target_dx: self.target_dx,
+            target_dy: self.target_dy,
+            step_axis_mode: self.step_axis_mode,
+            step_x_mag: self.step_x_mag,
+            step_y_mag: self.step_y_mag,
+            even_courses: self.even_courses,
+            row_multiple: self.row_multiple,
+            single_system: self.single_system,
+            min_step_height: self.min_step_height,
+            j_depth: self.j_depth,
+            control_points: self.control_points.clone(),
+        }
+    }
+
+    /// Değişiklik tamamlandıysa (hücre düzenlenmiyor, fare basılı değil) geçmişe ekler.
+    fn record_history(&mut self, busy: bool) {
+        if busy || self.editing_cell.is_some() {
+            return;
+        }
+        let now = self.snapshot();
+        if self.history_last.as_ref() == Some(&now) {
+            return;
+        }
+        if let Some(prev) = self.history_last.replace(now) {
+            self.undo_steps.push(prev);
+            if self.undo_steps.len() > 100 {
+                self.undo_steps.remove(0);
+            }
+            self.redo_steps.clear();
+        }
+    }
+
+    /// `redo = false` geri al, `true` ileri al.
+    fn step_history(&mut self, redo: bool) {
+        self.flush_active_edit();
+        self.record_history(false);
+        let target = if redo {
+            self.redo_steps.pop()
+        } else {
+            self.undo_steps.pop()
+        };
+        let Some(snap) = target else {
+            return;
+        };
+        let current = self.snapshot();
+        if redo {
+            self.undo_steps.push(current);
+        } else {
+            self.redo_steps.push(current);
+        }
+        self.history_last = Some(snap.clone());
+
+        self.curve_form = snap.curve_form;
+        self.active_formula = snap.active_formula;
+        self.reverse_j_active = snap.reverse_j_active;
+        self.has_chosen_formula = snap.has_chosen_formula;
+        self.steps = snap.steps;
+        self.target_dx = snap.target_dx;
+        self.target_dy = snap.target_dy;
+        self.step_axis_mode = snap.step_axis_mode;
+        self.step_x_mag = snap.step_x_mag;
+        self.step_y_mag = snap.step_y_mag;
+        self.even_courses = snap.even_courses;
+        self.row_multiple = snap.row_multiple;
+        self.single_system = snap.single_system;
+        self.min_step_height = snap.min_step_height;
+        self.j_depth = snap.j_depth;
+        self.control_points = snap.control_points;
+
+        // Seçim ve hücre kimliklerini yeni satır sayısına uydur
+        let len = self.steps.len();
+        self.selected_steps.retain(|&i| i < len);
+        if self.selected_steps.is_empty() && len > 0 {
+            self.selected_steps.push(0);
+        }
+        self.anchor_step = self.selected_steps.first().copied();
+        self.focused_cell = self.focused_cell.filter(|&(r, _)| r < len);
+        self.table_gen = self.table_gen.wrapping_add(1);
+        self.open_gen = self.open_gen.wrapping_add(1);
+    }
+
     fn primary_step(&self) -> Option<usize> {
         self.selected_steps.first().copied()
     }
@@ -567,6 +683,9 @@ impl CurveEditorDialogState {
                 self.plot_pan = egui::Vec2::ZERO;
                 self.hovered_plot_step = None;
                 self.notice = None;
+                self.history_last = None;
+                self.undo_steps.clear();
+                self.redo_steps.clear();
 
                 if let Some(ref c) = line.curve.as_ref().filter(|c| !c.steps.is_empty()) {
                     self.had_initial_curve = true;
@@ -915,6 +1034,22 @@ impl CurveEditorDialogState {
         let total_w = ui.max_rect().width().floor().max(320.0);
         ui.set_max_width(total_w);
 
+        // Ctrl+Z = geri al, Ctrl+Y / Ctrl+Shift+Z = ileri al
+        if self.editing_cell.is_none() && !ui.ctx().wants_keyboard_input() {
+            let (redo, undo) = ui.ctx().input_mut(|i| {
+                let redo = i.consume_key(egui::Modifiers::COMMAND, Key::Y)
+                    || i.consume_key(
+                        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                        Key::Z,
+                    );
+                let undo = !redo && i.consume_key(egui::Modifiers::COMMAND, Key::Z);
+                (redo, undo)
+            });
+            if undo || redo {
+                self.step_history(redo);
+            }
+        }
+
         // ── 1. Top Toolbar (`TOOLBAR 12105` + Load/Save `.FormCurve` + Presets) ──
         ui.allocate_ui_with_layout(
             vec2(total_w, 0.0),
@@ -1016,6 +1151,9 @@ impl CurveEditorDialogState {
                 );
             },
         );
+
+        let busy = self.dragging_ctrl_idx.is_some() || ui.ctx().input(|i| i.pointer.any_down());
+        self.record_history(busy);
     }
 
     fn show_toolbar(&mut self, ui: &mut Ui, side: LineSide, open_props_after: &mut bool) {
@@ -1026,6 +1164,21 @@ impl CurveEditorDialogState {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
+
+                    let can_undo = !self.undo_steps.is_empty();
+                    let can_redo = !self.redo_steps.is_empty();
+                    if win32_button(ui, tr_en("Geri Al", "Undo"), vec2(56.0, 23.0), can_undo)
+                        .on_hover_text("Ctrl+Z")
+                        .clicked()
+                    {
+                        self.step_history(false);
+                    }
+                    if win32_button(ui, tr_en("İleri Al", "Redo"), vec2(56.0, 23.0), can_redo)
+                        .on_hover_text("Ctrl+Y")
+                        .clicked()
+                    {
+                        self.step_history(true);
+                    }
 
                     // Slots 1..2 (`TOOLBAR 12105`): Load / Save `.FormCurve`
                     if tb_icon_btn(

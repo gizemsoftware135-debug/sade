@@ -6304,7 +6304,7 @@ fn side_kapat_button(ui: &mut egui::Ui) -> bool {
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        tr_en("Kapat", "Close"),
+        tr_en("PROGRAMI KAPAT", "CLOSE PROGRAM"),
         bold_font(11.5),
         Color32::WHITE,
     );

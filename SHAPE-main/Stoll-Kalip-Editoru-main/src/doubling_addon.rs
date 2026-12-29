@@ -1774,6 +1774,10 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.emit(&[0x8b, 0x4d, 0x58, 0x29, 0xc1]); // ecx = leftover
     a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span?
     let jpl_p1_fs = a.jmp_placeholder(&[0x0f, 0x85]);
+    // 4'ün katı: artan iğne dış kenarda değil orta birleşimde kalır, böylece sol ve sağ
+    // kenar boşlukları tam `Soldan` / `Sağdan` kadar olur. Diğer seçimler: pad_lo = 0.
+    a.emit(&[0x83, 0x7d, 0x04, 0x04]); // cmp mult, 4
+    a.emit(&[0x74, 0x02]); // je +2 (pad_lo = leftover)
     a.emit(&[0x31, 0xc9]); // pad_lo = 0
     let jpl_p1_d = a.jmp_placeholder(&[0xe9]);
     let va_p1_fs = a.cur_va(); a.patch_rel(jpl_p1_fs, va_p1_fs);

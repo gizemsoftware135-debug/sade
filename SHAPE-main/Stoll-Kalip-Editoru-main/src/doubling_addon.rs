@@ -2,13 +2,13 @@
 //!
 //! Enables per-line doubling settings (1'li / 2'li / 3'lü / 4'lü jacquard racking, even/odd
 //! needle parity alignment, and center-out symmetric distribution) encoded inside the
-//! unused `AnzahlMaschen` field (`10..=793`) of `Funktion = 1` doubling lines without
+//! unused `AnzahlMaschen` field (`10..=989`) of `Funktion = 1` doubling lines without
 //! adding any extra M1plus modules.
 //!
 //! Safety guarantees:
 //! - Strictly verifies the exact supported M1plus `8.0.010` signature before patching.
 //! - Uses zero base relocations, zero writable global variables, and zero stack leaks.
-//! - Leaves all existing/normal lines (`AnzahlMaschen` outside `10..=793`) 100% unchanged.
+//! - Leaves all existing/normal lines (`AnzahlMaschen` outside `10..=989`) 100% unchanged.
 //! - Backs up the untouched original atomically and never overwrites a valid backup.
 //! - User-facing messages never expose internal DLL filenames.
 
@@ -711,7 +711,7 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     let mut a = Asm::new(CAVE_VA);
     a.emit(MARKER_BYTES);
 
-    // ── fetch_edge_code_mdv(esi = M3_Mdv*, edi = uint16_t edge_index) -> al = code (0 or 10..=793) ──
+    // ── fetch_edge_code_mdv(esi = M3_Mdv*, edi = uint16_t edge_index) -> al = code (0 or 10..=989) ──
     // Preserves ebx, ecx, edx, esi, edi, ebp. Zero globals, zero relocations.
     let va_fetch_mdv = a.cur_va();
     a.emit(&[0x53, 0x51, 0x52, 0x56, 0x57]); // push ebx, ecx, edx, esi, edi
@@ -768,8 +768,17 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.emit(&[0x89, 0xc8]); // mov eax, ecx (full 32-bit code)
     a.emit(&[0x83, 0xf8, 0x0a]); // cmp eax, 10
     let jfm_z8 = a.jmp_placeholder(&[0x0f, 0x82]);
-    a.emit(&[0x3d, 0x19, 0x03, 0x00, 0x00]); // cmp eax, 793
+    a.emit(&[0x3d, 0xdd, 0x03, 0x00, 0x00]); // cmp eax, 989
     let jfm_z9 = a.jmp_placeholder(&[0x0f, 0x87]);
+    a.emit(&[0x3d, 0x19, 0x03, 0x00, 0x00]); // cmp eax, 793
+    let jfm_old = a.jmp_placeholder(&[0x0f, 0x86]); // jbe: eski kod aynen döner
+    // 4'ün katı (794..=989): `Otomatik` koduna çevir, 16. bit = 4'ün katı işareti.
+    a.emit(&[0x2d, 0x1a, 0x03, 0x00, 0x00]); // sub eax, 794
+    a.emit(&[0x52, 0x51, 0x31, 0xd2]); // push edx; push ecx; xor edx, edx
+    a.emit(&[0xb9, 0x0e, 0x00, 0x00, 0x00, 0xf7, 0xf1]); // mov ecx, 14; div ecx
+    a.emit(&[0x6b, 0xc0, 0x38, 0x01, 0xd0, 0x83, 0xc0, 0x0a]); // eax = r*56 + kalan + 10
+    a.emit(&[0x0d, 0x00, 0x00, 0x01, 0x00]); // or eax, 0x10000
+    a.emit(&[0x59, 0x5a]); // pop ecx; pop edx
     let jfm_done = a.jmp_placeholder(&[0xe9]);
 
     let va_fm_z = a.cur_va();
@@ -782,9 +791,10 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
 
     let va_fm_done = a.cur_va();
     a.patch_rel(jfm_done, va_fm_done);
+    a.patch_rel(jfm_old, va_fm_done);
     a.emit(&[0x5f, 0x5e, 0x5a, 0x59, 0x5b, 0xc3]); // pop edi,esi,edx,ecx,ebx; ret
 
-    // ── fetch_edge_code(eax = caller_ebp, dl = is_right) -> al = code (0 or 10..=793) ──
+    // ── fetch_edge_code(eax = caller_ebp, dl = is_right) -> al = code (0 or 10..=989) ──
     // Preserves ebx, ecx, edx, esi, edi, ebp. Zero globals, zero relocations.
     let va_fetch = a.cur_va();
     a.emit(&[0x56, 0x57]); // push esi, edi
@@ -1128,6 +1138,8 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.emit(&[0x0f, 0xb6, 0xc1, 0xc1, 0xe8, 0x07, 0x89, 0x45, 0x4c]); // [ebp+0x4c] = spread_mode
     a.emit(&[0x0f, 0xb6, 0xc1, 0xc1, 0xe8, 0x02, 0x83, 0xe0, 0x0f, 0x40, 0x89, 0x45, 0x5c]); // [ebp+0x5c] = rack (1..=14)
     a.emit(&[0x0f, 0xb6, 0xc1, 0x83, 0xe0, 0x03, 0x89, 0x45, 0x04]); // [ebp+0x04] = mult (0..=3)
+    a.emit(&[0xf6, 0xc1, 0x40, 0x74, 0x07]); // test cl, 0x40; jz +7
+    a.emit(&[0xc7, 0x45, 0x04, 0x04, 0x00, 0x00, 0x00]); // [ebp+0x04] = 4 (4'ün katı)
     a.emit(&[0x0f, 0xbe, 0xc5, 0x89, 0x45, 0x08]); // [ebp+0x08] = shift
     a.emit(&[0xc7, 0x45, 0x38, 0x00, 0x00, 0x00, 0x00]); // [ebp+0x38] = best_flag = 0
     a.emit(&[0xc7, 0x45, 0x3c, 0x00, 0x00, 0x00, 0x00]); // [ebp+0x3c] = full_span = 0
@@ -1347,6 +1359,8 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     let jsp_me = a.jmp_placeholder(&[0x0f, 0x84]);
     a.emit(&[0x83, 0xf8, 0x03]);
     let jsp_m3 = a.jmp_placeholder(&[0x0f, 0x84]);
+    a.emit(&[0x83, 0xf8, 0x04]);
+    let jsp_m4 = a.jmp_placeholder(&[0x0f, 0x84]);
     // Auto (0): gmin=1, d=1
     a.emit(&[0xc7, 0x45, 0x24, 0x01, 0x00, 0x00, 0x00, 0xc7, 0x45, 0x28, 0x01, 0x00, 0x00, 0x00]);
     let jsp_kr1 = a.jmp_placeholder(&[0xe9]);
@@ -1364,11 +1378,17 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.patch_rel(jsp_m3, va_sp_m3);
     // Mult3 (3): gmin=3, d=3 (gaps: 3, 6, 9, ...)
     a.emit(&[0xc7, 0x45, 0x24, 0x03, 0x00, 0x00, 0x00, 0xc7, 0x45, 0x28, 0x03, 0x00, 0x00, 0x00]);
+    let jsp_kr4 = a.jmp_placeholder(&[0xe9]);
+    let va_sp_m4 = a.cur_va();
+    a.patch_rel(jsp_m4, va_sp_m4);
+    // Mult4 (4): gmin=4, d=4 (gaps: 4, 8, 12, ...)
+    a.emit(&[0xc7, 0x45, 0x24, 0x04, 0x00, 0x00, 0x00, 0xc7, 0x45, 0x28, 0x04, 0x00, 0x00, 0x00]);
 
     let va_sp_rule_ready = a.cur_va();
     a.patch_rel(jsp_kr1, va_sp_rule_ready);
     a.patch_rel(jsp_kr2, va_sp_rule_ready);
     a.patch_rel(jsp_kr3, va_sp_rule_ready);
+    a.patch_rel(jsp_kr4, va_sp_rule_ready);
     a.emit(&[0xc7, 0x45, 0x34, 0x00, 0x00, 0x00, 0x00]); // att = 0
     a.emit(&[0x83, 0x7d, 0x3c, 0x00]); // full_span == 0 -> dual-sided
     let jsp_single_att = a.jmp_placeholder(&[0x0f, 0x85]);
@@ -1863,6 +1883,8 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
         a.emit(&[0x88, 0xc1, 0x80, 0xe1, 0x01, 0xc0, 0xe1, 0x07]); // cl = (q1 & 1) << 7
         a.emit(&[0x88, 0xc4, 0xc0, 0xec, 0x03, 0x80, 0xe4, 0x0f, 0xc0, 0xe4, 0x02, 0x08, 0xe1]); // cl |= ((q1 >> 3) & 15) << 2
         a.emit(&[0xd0, 0xe8, 0x24, 0x03, 0x08, 0xc1]); // al = (q1 >> 1) & 3 (mult); cl |= al
+        a.emit(&[0xa9, 0x00, 0x00, 0x01, 0x00]); // test eax, 0x10000 (4'ün katı)
+        a.emit(&[0x74, 0x03, 0x80, 0xc9, 0x40]); // jz +3; or cl, 0x40
         a.emit(&[0x88, 0xd5]); // mov ch, dl (shift)
         a.emit(&[0x89, 0xe8, 0xb2, is_right]); // mov eax, ebp; mov dl, is_right
         a.call_abs(va_spread_pos);
@@ -1990,7 +2012,7 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
         a.emit(&[0x81, 0xeb]); // sub ebx, (va_mpic - IMAGE_BASE)
         a.emit_u32(va_mpic - IMAGE_BASE);
 
-        // 1) Check current edge has Doubling Add-on enabled (code 10..=793).
+        // 1) Check current edge has Doubling Add-on enabled (code 10..=989).
         //    Applies to BOTH proportional spread and constant uniform-step modes!
         //    If not enabled (0 / 1), run Stoll's exact original table/hole check untouched.
         a.emit(&[0x56]); // push esi (save seg_idx)

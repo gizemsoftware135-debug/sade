@@ -3438,6 +3438,16 @@ impl CurveEditorDialogState {
         if self.no_zero_rows && self.target_dy != 0 {
             fill_zero_rows(&mut self.steps, eff_mult.max(1));
             self.renumber_local_steps();
+            if self.steps.iter().any(|st| st.step_height == 0) {
+                self.notice = Some((
+                    tr_en(
+                        "Toplam boy yetmediği için 0 satır kaldı (En değerleri değiştirilmedi).",
+                        "Not enough height: some rows stay 0 (widths were not changed).",
+                    )
+                    .to_string(),
+                    true,
+                ));
+            }
         }
         let (gen_dx, gen_dy) = curve_steps_sum_slice(&self.steps);
         if (self.target_dx != 0 || self.target_dy != 0)
@@ -3919,12 +3929,10 @@ fn no_zero_path() -> Option<std::path::PathBuf> {
     )
 }
 
-/// `Boy` = 0 olan basamaklara en uzun basamaktan `unit` kadar sıra verir; verecek
-/// sıra kalmadıysa o basamağın `En` değerini komşusuna ekleyip satırı kaldırır.
+/// `Boy` = 0 olan basamaklara en uzun basamaktan `unit` kadar sıra verir.
+/// `En` değerleri hiç değişmez; verecek sıra kalmazsa satır 0 olarak kalır.
 fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
     while let Some(i) = steps.iter().position(|s| s.step_height == 0) {
-        steps[i].step_width *= steps[i].factor.max(1);
-        steps[i].factor = 1;
         // En uzun basamak; eşitse 0 satırına en yakın olan
         let donor = (0..steps.len())
             .filter(|&j| steps[j].step_height.abs() >= 2 * unit)
@@ -3934,35 +3942,32 @@ fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
                     std::cmp::Reverse(j.abs_diff(i)),
                 )
             });
-        if let Some(j) = donor {
-            let h = unit * steps[j].step_height.signum();
-            if steps[j].factor > 1 {
-                // Tekrarlı basamaktan yalnız bir tekrarı ayır
-                let mut one = steps[j].clone();
-                one.factor = 1;
-                one.step_height -= h;
-                steps[j].factor -= 1;
-                steps.insert(j + 1, one);
-                let zero = if j < i { i + 1 } else { i };
-                steps[zero].step_height = h;
-            } else {
-                steps[j].step_height -= h;
-                steps[i].step_height = h;
-            }
-        } else if steps.len() > 1 {
-            let zero = steps.remove(i);
-            let k = i.min(steps.len() - 1);
-            if steps[k].factor > 1 {
-                let mut one = steps[k].clone();
-                one.factor = 1;
-                one.step_width += zero.step_width;
-                steps[k].factor -= 1;
-                steps.insert(k, one);
-            } else {
-                steps[k].step_width += zero.step_width;
-            }
-        } else {
+        let Some(mut j) = donor else {
             break;
+        };
+        // Tekrarlı 0 satırından yalnız bir tekrarı ayır (`En` aynı kalır)
+        if steps[i].factor > 1 {
+            let mut rest = steps[i].clone();
+            rest.factor -= 1;
+            steps[i].factor = 1;
+            steps.insert(i + 1, rest);
+            if j > i {
+                j += 1;
+            }
+        }
+        let h = unit * steps[j].step_height.signum();
+        if steps[j].factor > 1 {
+            // Tekrarlı uzun basamaktan yalnız bir tekrarı ayır
+            let mut one = steps[j].clone();
+            one.factor = 1;
+            one.step_height -= h;
+            steps[j].factor -= 1;
+            steps.insert(j + 1, one);
+            let zero = if j < i { i + 1 } else { i };
+            steps[zero].step_height = h;
+        } else {
+            steps[j].step_height -= h;
+            steps[i].step_height = h;
         }
     }
 }

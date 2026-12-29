@@ -665,6 +665,17 @@ fn show_size_summary(ctx: &egui::Context, doc: &FormDocument, state: &UiState) {
                         .font(bold_font(11.5))
                         .color(colors::TEXT_BLACK),
                     );
+                    // Parçanın toplam boyu: sol ve sağdan uzun olanı (bitiş çizgisi hariç)
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}: {} {}",
+                            tr_en("Toplam boy", "Total height"),
+                            fmt(sol[0].max(sag[0])),
+                            boy_birim
+                        ))
+                        .font(bold_font(11.5))
+                        .color(colors::TEXT_BLACK),
+                    );
                 });
         });
 }

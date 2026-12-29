@@ -147,6 +147,8 @@ pub struct CurveEditorDialogState {
     history_last: Option<CurveSnapshot>,
     undo_steps: Vec<CurveSnapshot>,
     redo_steps: Vec<CurveSnapshot>,
+    /// `☑ 0 satır olmasın` — işaretsizse eğri orijinal formülle hesaplanır.
+    no_zero_rows: bool,
 }
 
 impl Default for CurveEditorDialogState {
@@ -204,6 +206,9 @@ impl Default for CurveEditorDialogState {
             history_last: None,
             undo_steps: Vec::new(),
             redo_steps: Vec::new(),
+            no_zero_rows: no_zero_path()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .map_or(true, |t| t.trim() != "0"),
         }
     }
 }
@@ -1178,6 +1183,30 @@ impl CurveEditorDialogState {
                         .clicked()
                     {
                         self.step_history(true);
+                    }
+
+                    if ui
+                        .checkbox(
+                            &mut self.no_zero_rows,
+                            tr_en("0 satır olmasın", "No zero rows"),
+                        )
+                        .on_hover_text(tr_en(
+                            "İşaretli: Boy sütununda 0 kalmaz. İşaretsiz: orijinal eğri.",
+                            "Checked: no 0 in the height column. Unchecked: original curve.",
+                        ))
+                        .changed()
+                    {
+                        if let Some(path) = no_zero_path() {
+                            if let Some(dir) = path.parent() {
+                                let _ = std::fs::create_dir_all(dir);
+                            }
+                            let _ = std::fs::write(path, if self.no_zero_rows { "1" } else { "0" });
+                        }
+                        // Formül eğrisi seçiliyse hemen yeniden hesapla; elle girilen satırlara dokunma
+                        self.flush_active_edit();
+                        if self.active_formula.is_some() {
+                            self.regenerate_formula(side);
+                        }
                     }
 
                     // Slots 1..2 (`TOOLBAR 12105`): Load / Save `.FormCurve`
@@ -3405,6 +3434,11 @@ impl CurveEditorDialogState {
             }
             self.steps = generate_curve_steps(&params);
         }
+        // Eğri seçilince `Boy` sütununda 0 kalmasın (toplam boy ve en değişmez).
+        if self.no_zero_rows && self.target_dy != 0 {
+            fill_zero_rows(&mut self.steps, eff_mult.max(1));
+            self.renumber_local_steps();
+        }
         let (gen_dx, gen_dy) = curve_steps_sum_slice(&self.steps);
         if (self.target_dx != 0 || self.target_dy != 0)
             && (gen_dx != self.target_dx || gen_dy != self.target_dy)
@@ -3873,6 +3907,64 @@ enum CurveTbIcon {
     Group,
     Props,
     ZoomFit,
+}
+
+/// `0 satır olmasın` seçiminin saklandığı dosya.
+fn no_zero_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA")?;
+    Some(
+        std::path::PathBuf::from(base)
+            .join("stoll_kalip_editoru")
+            .join("kavis_sifir.txt"),
+    )
+}
+
+/// `Boy` = 0 olan basamaklara en uzun basamaktan `unit` kadar sıra verir; verecek
+/// sıra kalmadıysa o basamağın `En` değerini komşusuna ekleyip satırı kaldırır.
+fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
+    while let Some(i) = steps.iter().position(|s| s.step_height == 0) {
+        steps[i].step_width *= steps[i].factor.max(1);
+        steps[i].factor = 1;
+        // En uzun basamak; eşitse 0 satırına en yakın olan
+        let donor = (0..steps.len())
+            .filter(|&j| steps[j].step_height.abs() >= 2 * unit)
+            .max_by_key(|&j| {
+                (
+                    steps[j].step_height.abs(),
+                    std::cmp::Reverse(j.abs_diff(i)),
+                )
+            });
+        if let Some(j) = donor {
+            let h = unit * steps[j].step_height.signum();
+            if steps[j].factor > 1 {
+                // Tekrarlı basamaktan yalnız bir tekrarı ayır
+                let mut one = steps[j].clone();
+                one.factor = 1;
+                one.step_height -= h;
+                steps[j].factor -= 1;
+                steps.insert(j + 1, one);
+                let zero = if j < i { i + 1 } else { i };
+                steps[zero].step_height = h;
+            } else {
+                steps[j].step_height -= h;
+                steps[i].step_height = h;
+            }
+        } else if steps.len() > 1 {
+            let zero = steps.remove(i);
+            let k = i.min(steps.len() - 1);
+            if steps[k].factor > 1 {
+                let mut one = steps[k].clone();
+                one.factor = 1;
+                one.step_width += zero.step_width;
+                steps[k].factor -= 1;
+                steps.insert(k, one);
+            } else {
+                steps[k].step_width += zero.step_width;
+            }
+        } else {
+            break;
+        }
+    }
 }
 
 fn tb_icon_btn(ui: &mut Ui, icon: CurveTbIcon, tooltip: &str, enabled: bool, active: bool) -> bool {

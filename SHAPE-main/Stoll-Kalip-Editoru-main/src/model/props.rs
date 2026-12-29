@@ -211,10 +211,11 @@ pub enum DoublingMultiple {
     Odd = 1,
     Even = 2,
     Mult3 = 3,
+    Mult4 = 4,
 }
 
 /// Per-line Advanced Doubling settings encoded into the unused `AnzahlMaschen` field
-/// (`1` = default Stoll behavior; `10..=793` = bijective `(racking, multiple, center_out, shift)`).
+/// (`1` = default Stoll behavior; `10..=989` = bijective `(racking, multiple, center_out, shift)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DoublingSettings {
     pub racking: DoublingRacking,
@@ -249,7 +250,7 @@ impl DoublingSettings {
         self.is_original_stoll()
     }
 
-    /// Encode into `10..=793` (bijective over all 784 combinations).
+    /// Encode into `10..=989` (bijective over all 784 combinations).
     /// `10..=233` is identical to the old 1..4 jacquard encoding.
     /// Untouched Stoll lines stay `0`/`1` until modified with the Doubling Add-on active,
     /// so `center_out = false` (`13` for `Auto1, Auto, shift=0`) selects constant uniform pitch
@@ -259,11 +260,15 @@ impl DoublingSettings {
         let m_idx = self.multiple as i32; // 0..=3
         let c_bit = if self.center_out { 1 } else { 0 }; // 0..=1
         let s_idx = (self.shift.clamp(-3, 3) + 3) as i32; // 0..=6
+        // 4'ün katı sonradan eklendi: eski kodlar (10..=793) aynı kalsın diye 794..=989.
+        if m_idx == 4 {
+            return 794 + ((r_idx * 2 + c_bit) * 7 + s_idx);
+        }
         10 + (((r_idx * 4 + m_idx) * 2 + c_bit) * 7 + s_idx)
     }
 
     pub fn decode_from_stitch_count(val: i32) -> Self {
-        if !(10..=793).contains(&val) {
+        if !(10..=989).contains(&val) {
             return Self {
                 racking: DoublingRacking::Auto1,
                 multiple: DoublingMultiple::Auto,
@@ -271,6 +276,14 @@ impl DoublingSettings {
                 shift: 0,
             };
         }
+        // 794..=989 (4'ün katı): aynı jakar/yay/kaydırmanın `Otomatik` koduna çevrilir.
+        let mult4 = val > 793;
+        let val = if mult4 {
+            let v = val - 794;
+            10 + (v / 14) * 56 + v % 14
+        } else {
+            val
+        };
         let mut v = val - 10;
         let s_idx = v % 7;
         v /= 7;
@@ -283,6 +296,7 @@ impl DoublingSettings {
             None => return Self::default(),
         };
         let multiple = match m_idx {
+            0 if mult4 => DoublingMultiple::Mult4,
             0 => DoublingMultiple::Auto,
             1 => DoublingMultiple::Odd,
             2 => DoublingMultiple::Even,
@@ -618,7 +632,7 @@ mod tests {
         assert_eq!(DoublingSettings::decode_from_stitch_count(1), orig_stoll);
         assert_eq!(DoublingSettings::decode_from_stitch_count(0), orig_stoll);
         assert_eq!(DoublingSettings::decode_from_stitch_count(9), orig_stoll);
-        assert_eq!(DoublingSettings::decode_from_stitch_count(794), orig_stoll);
+        assert_eq!(DoublingSettings::decode_from_stitch_count(990), orig_stoll);
 
         let mut seen = std::collections::HashSet::new();
         for &racking in &DoublingRacking::ALL {

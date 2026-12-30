@@ -593,7 +593,7 @@ fn show_size_summary(ctx: &egui::Context, doc: &FormDocument, state: &UiState) {
         (tr_en("May", "Rows"), tr_en("İğne", "Sts"))
     };
 
-    egui::Area::new(egui::Id::new("sol_sag_olcu_kutusu"))
+    let kutu = egui::Area::new(egui::Id::new("sol_sag_olcu_kutusu"))
         // Konumu değiştirmek için: (sağa, yukarı için eksi)
         .anchor(Align2::LEFT_BOTTOM, vec2(8.0, -34.0))
         .interactable(false)
@@ -677,6 +677,51 @@ fn show_size_summary(ctx: &egui::Context, doc: &FormDocument, state: &UiState) {
                         .color(colors::TEXT_BLACK),
                     );
                 });
+        });
+
+    show_yan_butonlar(ctx, kutu.response.rect);
+}
+
+/// Ölçü kutusunun sağındaki Kapat / M1plus butonları. Seçim `app.rs`'e
+/// `yan_buton_req` ile bildirilir: 1 = kapat, 2 = kapat + G, 3 = K ile kalıp al.
+fn show_yan_butonlar(ctx: &egui::Context, kutu: egui::Rect) {
+    let butonlar = [
+        (
+            1_u8,
+            tr_en("PROGRAMI KAPAT", "CLOSE PROGRAM"),
+            Color32::from_rgb(0xC6, 0x28, 0x28),
+        ),
+        (
+            2,
+            tr_en("KAPAT + M1PLUS G", "CLOSE + M1PLUS G"),
+            Color32::from_rgb(0xD9, 0x5F, 0x02),
+        ),
+        (
+            3,
+            tr_en("M1'DEN KALIP AL (K)", "GET SHAPE FROM M1 (K)"),
+            Color32::from_rgb(0x41, 0x69, 0xE1),
+        ),
+    ];
+
+    egui::Area::new(egui::Id::new("olcu_yani_butonlar"))
+        .pivot(Align2::LEFT_BOTTOM)
+        .fixed_pos(egui::pos2(kutu.right() + 8.0, kutu.bottom()))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (no, yazi, renk) in butonlar {
+                let dugme = egui::Button::new(
+                    egui::RichText::new(yazi)
+                        .font(bold_font(11.5))
+                        .color(Color32::WHITE),
+                )
+                .fill(renk)
+                .min_size(vec2(180.0, 28.0));
+                if ui.add(dugme).clicked() {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::new("yan_buton_req"), no));
+                    ui.ctx().request_repaint();
+                }
+            }
         });
 }
 

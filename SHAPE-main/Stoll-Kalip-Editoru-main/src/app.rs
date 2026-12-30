@@ -124,6 +124,25 @@ fn m1plus_tusu_gonder(tus: char) {
     }
 }
 
+/// Windows Gezgini'nde dosyanın klasörünü açar ve dosyayı seçili gösterir.
+/// Dosya artık yerinde değilse yalnızca klasörü açar.
+fn klasorde_goster(yol: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let tam = yol.to_string_lossy().replace('/', "\\");
+        let mut komut = std::process::Command::new("explorer.exe");
+        if yol.exists() {
+            komut.raw_arg(format!("/select,\"{tam}\""));
+        } else if let Some(klasor) = yol.parent() {
+            komut.arg(klasor);
+        }
+        let _ = komut.spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = yol;
+}
+
 static NEXT_DOC_SLOT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn alloc_doc_slot_id() -> u64 {
@@ -6630,7 +6649,23 @@ impl eframe::App for KalipEditorApp {
                             Some((m, false)) => (m.as_str(), colors::TEXT_BLACK),
                             None => (tr_en("Hazır", "Ready"), colors::TEXT_SECONDARY),
                         };
-                        ui.label(egui::RichText::new(msg).font(regular_font(10.5)).color(col));
+                        let yazi = egui::RichText::new(msg).font(regular_font(10.5)).color(col);
+                        // Kalıp dosyası açıksa yazıya tıklayınca klasörü açılır, dosya seçilir
+                        if let Some(yol) = self.doc.file_path.as_deref() {
+                            let tik = ui
+                                .add(egui::Label::new(yazi).sense(egui::Sense::click()))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(format!(
+                                    "{}\n{}",
+                                    tr_en("Klasörde göster", "Show in folder"),
+                                    yol.display()
+                                ));
+                            if tik.clicked() {
+                                klasorde_goster(yol);
+                            }
+                        } else {
+                            ui.label(yazi);
+                        }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if self.compare.active {

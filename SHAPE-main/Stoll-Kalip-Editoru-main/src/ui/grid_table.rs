@@ -596,7 +596,6 @@ fn show_size_summary(ctx: &egui::Context, doc: &FormDocument, state: &UiState) {
     let kutu = egui::Area::new(egui::Id::new("sol_sag_olcu_kutusu"))
         // Konumu değiştirmek için: (sağa, yukarı için eksi)
         .anchor(Align2::LEFT_BOTTOM, vec2(8.0, -34.0))
-        .interactable(false)
         .show(ctx, |ui| {
             Frame::NONE
                 .fill(Color32::WHITE)
@@ -682,7 +681,7 @@ fn show_size_summary(ctx: &egui::Context, doc: &FormDocument, state: &UiState) {
     show_yan_butonlar(ctx, kutu.response.rect);
 }
 
-/// Ölçü kutusunun sağındaki Kapat / M1plus / eleman butonları. Seçim `app.rs`'e
+/// Ölçü çerçevesinin yanında, ayrı bir çerçevede duran Kapat / M1plus / eleman butonları. Seçim `app.rs`'e
 /// `yan_buton_req` ile bildirilir: 1 = kapat, 2 = kapat + G, 3 = K ile kalıp al,
 /// 4 = tüm elemanları çevir, 5 = tüm elemanları göster.
 fn show_yan_butonlar(ctx: &egui::Context, kutu: egui::Rect) {
@@ -714,26 +713,39 @@ fn show_yan_butonlar(ctx: &egui::Context, kutu: egui::Rect) {
         ),
     ];
 
+    // Ölçü çerçevesiyle aynı görünümde ikinci çerçeve, alt kenarları hizalı
     egui::Area::new(egui::Id::new("olcu_yani_butonlar"))
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(egui::pos2(kutu.right() + 8.0, kutu.bottom()))
         .show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            ui.spacing_mut().interact_size.y = 18.0;
-            for (no, yazi, renk) in butonlar {
-                let dugme = egui::Button::new(
-                    egui::RichText::new(yazi)
-                        .font(bold_font(9.5))
-                        .color(Color32::WHITE),
-                )
-                .fill(renk)
-                .min_size(vec2(130.0, 18.0));
-                if ui.add(dugme).clicked() {
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(egui::Id::new("yan_buton_req"), no));
-                    ui.ctx().request_repaint();
-                }
-            }
+            Frame::NONE
+                .fill(Color32::WHITE)
+                .stroke(Stroke::new(2.5_f32, colors::WIN_BLUE))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(8))
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        // Çerçeve boyu ölçü çerçevesiyle aynı olsun: kenar payı ve
+                        // çizgi kalınlığı düşülür, kalan yükseklik butonlara bölünür.
+                        let ic_boy = kutu.height() - 2.0 * (8.0 + 2.5);
+                        let adet = butonlar.len() as f32;
+                        let dugme_boy = ((ic_boy - 3.0 * (adet - 1.0)) / adet).max(18.0);
+                        for (no, yazi, renk) in butonlar {
+                            let dugme = egui::Button::new(
+                                egui::RichText::new(yazi)
+                                    .font(bold_font(10.5))
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(renk);
+                            if ui.add_sized(vec2(145.0, dugme_boy), dugme).clicked() {
+                                ui.ctx()
+                                    .data_mut(|d| d.insert_temp(egui::Id::new("yan_buton_req"), no));
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    });
+                });
         });
 }
 

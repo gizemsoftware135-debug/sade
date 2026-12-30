@@ -149,6 +149,8 @@ pub struct CurveEditorDialogState {
     redo_steps: Vec<CurveSnapshot>,
     /// `☑ 0 satır olmasın` — işaretsizse eğri orijinal formülle hesaplanır.
     no_zero_rows: bool,
+    /// `☑ 1 satır olmasın` — Boy sütununda 1 kalmaz (0'dan ayrı seçilir).
+    no_one_rows: bool,
 }
 
 impl Default for CurveEditorDialogState {
@@ -209,6 +211,9 @@ impl Default for CurveEditorDialogState {
             no_zero_rows: no_zero_path()
                 .and_then(|p| std::fs::read_to_string(p).ok())
                 .map_or(true, |t| t.trim() != "0"),
+            no_one_rows: no_one_path()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .is_some_and(|t| t.trim() == "1"),
         }
     }
 }
@@ -1203,6 +1208,29 @@ impl CurveEditorDialogState {
                             let _ = std::fs::write(path, if self.no_zero_rows { "1" } else { "0" });
                         }
                         // Formül eğrisi seçiliyse hemen yeniden hesapla; elle girilen satırlara dokunma
+                        self.flush_active_edit();
+                        if self.active_formula.is_some() {
+                            self.regenerate_formula(side);
+                        }
+                    }
+
+                    if ui
+                        .checkbox(
+                            &mut self.no_one_rows,
+                            tr_en("1 satır olmasın", "No one-row steps"),
+                        )
+                        .on_hover_text(tr_en(
+                            "İşaretli: Boy sütununda 1 kalmaz.",
+                            "Checked: no 1 in the height column.",
+                        ))
+                        .changed()
+                    {
+                        if let Some(path) = no_one_path() {
+                            if let Some(dir) = path.parent() {
+                                let _ = std::fs::create_dir_all(dir);
+                            }
+                            let _ = std::fs::write(path, if self.no_one_rows { "1" } else { "0" });
+                        }
                         self.flush_active_edit();
                         if self.active_formula.is_some() {
                             self.regenerate_formula(side);
@@ -3435,14 +3463,17 @@ impl CurveEditorDialogState {
             self.steps = generate_curve_steps(&params);
         }
         // Eğri seçilince `Boy` sütununda 0 kalmasın (toplam boy ve en değişmez).
-        if self.no_zero_rows && self.target_dy != 0 {
-            fill_zero_rows(&mut self.steps, eff_mult.max(1));
+        if (self.no_zero_rows || self.no_one_rows) && self.target_dy != 0 {
+            let (no_zero, no_one) = (self.no_zero_rows, self.no_one_rows);
+            fill_short_rows(&mut self.steps, eff_mult.max(1), no_zero, no_one);
             self.renumber_local_steps();
-            if self.steps.iter().any(|st| st.step_height == 0) {
+            if self.steps.iter().any(|st| {
+                (no_zero && st.step_height == 0) || (no_one && st.step_height.abs() == 1)
+            }) {
                 self.notice = Some((
                     tr_en(
-                        "Toplam boy yetmediği için 0 satır kaldı (En değerleri değiştirilmedi).",
-                        "Not enough height: some rows stay 0 (widths were not changed).",
+                        "Toplam boy yetmediği için bazı satırlar kısa kaldı (En değerleri değiştirilmedi).",
+                        "Not enough height: some rows stay short (widths were not changed).",
                     )
                     .to_string(),
                     true,
@@ -3929,13 +3960,22 @@ fn no_zero_path() -> Option<std::path::PathBuf> {
     )
 }
 
-/// `Boy` = 0 olan basamaklara en uzun basamaktan `unit` kadar sıra verir.
-/// `En` değerleri hiç değişmez; verecek sıra kalmazsa satır 0 olarak kalır.
-fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
-    while let Some(i) = steps.iter().position(|s| s.step_height == 0) {
-        // En uzun basamak; eşitse 0 satırına en yakın olan
+/// `1 satır olmasın` seçiminin saklandığı dosya.
+fn no_one_path() -> Option<std::path::PathBuf> {
+    no_zero_path().map(|p| p.with_file_name("kavis_bir.txt"))
+}
+
+/// Seçime göre `Boy` = 0 ve/veya 1 olan basamaklara en uzun basamaktan `unit` kadar
+/// sıra verir. `En` değerleri değişmez; verecek sıra kalmazsa satır olduğu gibi kalır.
+fn fill_short_rows(steps: &mut Vec<CurveStep>, unit: i32, no_zero: bool, no_one: bool) {
+    // Sıra veren basamağın altına inemeyeceği değer
+    let floor = unit.max(if no_one { 2 } else { 1 });
+    while let Some(i) = steps.iter().position(|s| {
+        (no_zero && s.step_height == 0) || (no_one && s.step_height.abs() == 1)
+    }) {
+        // En uzun basamak; eşitse kısa satıra en yakın olan
         let donor = (0..steps.len())
-            .filter(|&j| steps[j].step_height.abs() >= 2 * unit)
+            .filter(|&j| steps[j].step_height.abs() - unit >= floor)
             .max_by_key(|&j| {
                 (
                     steps[j].step_height.abs(),
@@ -3945,7 +3985,7 @@ fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
         let Some(mut j) = donor else {
             break;
         };
-        // Tekrarlı 0 satırından yalnız bir tekrarı ayır (`En` aynı kalır)
+        // Tekrarlı kısa satırdan yalnız bir tekrarı ayır (`En` aynı kalır)
         if steps[i].factor > 1 {
             let mut rest = steps[i].clone();
             rest.factor -= 1;
@@ -3956,6 +3996,7 @@ fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
             }
         }
         let h = unit * steps[j].step_height.signum();
+        let mut i = i;
         if steps[j].factor > 1 {
             // Tekrarlı uzun basamaktan yalnız bir tekrarı ayır
             let mut one = steps[j].clone();
@@ -3963,12 +4004,13 @@ fn fill_zero_rows(steps: &mut Vec<CurveStep>, unit: i32) {
             one.step_height -= h;
             steps[j].factor -= 1;
             steps.insert(j + 1, one);
-            let zero = if j < i { i + 1 } else { i };
-            steps[zero].step_height = h;
+            if j < i {
+                i += 1;
+            }
         } else {
             steps[j].step_height -= h;
-            steps[i].step_height = h;
         }
+        steps[i].step_height += h;
     }
 }
 

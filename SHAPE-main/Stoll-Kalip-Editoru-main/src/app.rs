@@ -5538,23 +5538,6 @@ fn show_side_menu(
                     ) {
                         actions.push(AppAction::SelectAllElements);
                     }
-                    // İki ayrı kapatma düğmesi: biri yalnız kapatır, diğeri M1plus'ta G'ye basar.
-                    if side_kapat_button(ui) {
-                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
-                        KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
-                        actions.push(AppAction::Exit);
-                    }
-                    if side_m1g_button(ui) {
-                        KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
-                        KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
-                        actions.push(AppAction::Exit);
-                    }
-                    if side_m1k_button(ui) {
-                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
-                        KAPANISTA_M1_K.store(true, std::sync::atomic::Ordering::Relaxed);
-                        actions.push(AppAction::Exit);
-                    }
-
                     ui.separator();
                     // Üst menüdeki "Dil / Language" seçiminin aynısı.
                     ui.scope(|ui| {
@@ -6278,69 +6261,6 @@ fn side_button(ui: &mut egui::Ui, label: &str, accent: Color32, enabled: bool) -
     resp.clicked()
 }
 
-/// Turuncu dolgulu `Kapat + M1plus G` düğmesi.
-fn side_m1g_button(ui: &mut egui::Ui) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
-    let bg = if resp.hovered() {
-        Color32::from_rgb(0xF9, 0x73, 0x16)
-    } else {
-        Color32::from_rgb(0xD9, 0x5F, 0x02)
-    };
-    let painter = ui.painter();
-    painter.rect_filled(rect, ui_radius(6), bg);
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        tr_en("KAPAT + M1PLUS G", "CLOSE + M1PLUS G"),
-        bold_font(11.5),
-        Color32::WHITE,
-    );
-    resp.clicked()
-}
-
-/// Kırmızı dolgulu `Kapat` düğmesi.
-fn side_kapat_button(ui: &mut egui::Ui) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
-    let bg = if resp.hovered() {
-        Color32::from_rgb(0xE5, 0x39, 0x35)
-    } else {
-        Color32::from_rgb(0xC6, 0x28, 0x28)
-    };
-    let painter = ui.painter();
-    painter.rect_filled(rect, ui_radius(6), bg);
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        tr_en("PROGRAMI KAPAT", "CLOSE PROGRAM"),
-        bold_font(11.5),
-        Color32::WHITE,
-    );
-    resp.clicked()
-}
-
-/// Royal blue dolgulu `M1'DEN KALIP AL (K)` düğmesi.
-fn side_m1k_button(ui: &mut egui::Ui) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click());
-    let bg = if resp.hovered() {
-        Color32::from_rgb(0x5A, 0x82, 0xFF)
-    } else {
-        Color32::from_rgb(0x41, 0x69, 0xE1)
-    };
-    let painter = ui.painter();
-    painter.rect_filled(rect, ui_radius(6), bg);
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        tr_en("M1'DEN KALIP AL (K)", "GET SHAPE FROM M1 (K)"),
-        bold_font(11.5),
-        Color32::WHITE,
-    );
-    resp.clicked()
-}
-
 /// Analog kadran, dijital saat ve tarih (Türkiye saati, UTC+3).
 fn side_clock(ui: &mut egui::Ui) {
     ui.ctx().request_repaint_after(Duration::from_millis(500));
@@ -7031,6 +6951,15 @@ impl eframe::App for KalipEditorApp {
             .unwrap_or(false);
         if fill_req {
             self.paste_fill_lines();
+        }
+
+        // Ölçü kutusunun yanındaki butonlar (grid_table.rs)
+        if let Some(no) =
+            ctx.data_mut(|d| d.remove_temp::<u8>(egui::Id::new("yan_buton_req")))
+        {
+            KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
+            KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);
+            actions.push(AppAction::Exit);
         }
 
         // Execute emitted actions

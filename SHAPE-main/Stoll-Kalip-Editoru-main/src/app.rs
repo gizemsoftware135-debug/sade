@@ -5527,17 +5527,6 @@ fn show_side_menu(
                     if side_button(ui, tr_en("İleri Al", "Redo"), gray, edit) {
                         actions.push(AppAction::Redo);
                     }
-                    if side_button(ui, tr_en("Tüm Elemanları Çevir", "Swap L-R (All)"), orange, edit) {
-                        actions.push(AppAction::SwapLeftRightAll);
-                    }
-                    if side_button(
-                        ui,
-                        tr_en("Tüm Elemanları Göster", "Show All Elements"),
-                        orange,
-                        edit,
-                    ) {
-                        actions.push(AppAction::SelectAllElements);
-                    }
                     ui.separator();
                     // Üst menüdeki "Dil / Language" seçiminin aynısı.
                     ui.scope(|ui| {
@@ -6957,9 +6946,17 @@ impl eframe::App for KalipEditorApp {
         if let Some(no) =
             ctx.data_mut(|d| d.remove_temp::<u8>(egui::Id::new("yan_buton_req")))
         {
-            KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
-            KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);
-            actions.push(AppAction::Exit);
+            match no {
+                // Karşılaştırma açıkken eleman işlemleri yapılmaz
+                4 if !self.compare.active => actions.push(AppAction::SwapLeftRightAll),
+                5 if !self.compare.active => actions.push(AppAction::SelectAllElements),
+                1..=3 => {
+                    KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
+                    KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);
+                    actions.push(AppAction::Exit);
+                }
+                _ => {}
+            }
         }
 
         // Execute emitted actions

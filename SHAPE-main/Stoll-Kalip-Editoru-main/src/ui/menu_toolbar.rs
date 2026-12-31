@@ -890,7 +890,7 @@ pub fn show_toolbar(
                 ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
 
                 // ── Icon-Only File actions + Always-on-Top Pin ───────────────────
-                if studio_icon_only_btn(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::NewFile),
                     tr_en("Yeni", "New"),
@@ -900,7 +900,7 @@ pub fn show_toolbar(
                 ) {
                     actions.push(AppAction::NewFile);
                 }
-                if studio_icon_only_btn(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::OpenFile),
                     tr_en("Aç", "Open"),
@@ -913,7 +913,7 @@ pub fn show_toolbar(
                 ) {
                     actions.push(AppAction::OpenShp);
                 }
-                if studio_icon_only_btn(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::SaveFile),
                     tr_en("Kaydet", "Save"),
@@ -923,7 +923,7 @@ pub fn show_toolbar(
                 ) {
                     actions.push(AppAction::Save);
                 }
-                if studio_icon_only_btn(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(if state.always_on_top {
                         StudioGlyph::PinActive
@@ -945,7 +945,7 @@ pub fn show_toolbar(
                 tb_sep(ui);
 
                 // ── Undo / Redo ──────────────────────────────────────────────────
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Undo),
                     tr_en("Geri Al", "Undo"),
@@ -955,7 +955,7 @@ pub fn show_toolbar(
                 ) {
                     actions.push(AppAction::Undo);
                 }
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Redo),
                     tr_en("İleri Al", "Redo"),
@@ -1046,7 +1046,7 @@ pub fn show_toolbar(
                 tb_sep(ui);
 
                 // ── Mode & View toggles ──────────────────────────────────────────
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Mirror),
                     tr_en("Aynalama", "Mirroring"),
@@ -1060,7 +1060,7 @@ pub fn show_toolbar(
                     actions.push(AppAction::MirrorToggled(!mirrored));
                 }
 
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Columns),
                     tr_en("Detaylar", "Details"),
@@ -1075,7 +1075,7 @@ pub fn show_toolbar(
                     state.show_detail_columns = !state.show_detail_columns;
                 }
 
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Bitmap(IconKind::LeftMarkers),
                     tr_en("İşaretler", "Markers"),
@@ -1123,7 +1123,7 @@ pub fn show_toolbar(
                     }
                 }
 
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Columns),
                     tr_en("Karşılaştır", "Compare"),
@@ -1137,7 +1137,7 @@ pub fn show_toolbar(
                     actions.push(AppAction::ToggleCompareMode);
                 }
 
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Settings),
                     tr_en("Ayarlar", "Settings"),
@@ -1154,7 +1154,7 @@ pub fn show_toolbar(
                     }
                 }
 
-                if studio_icon_chip(
+                if studio_tile(
                     ui,
                     ChipIcon::Glyph(StudioGlyph::Info),
                     tr_en("Hakkında", "About"),
@@ -1217,7 +1217,8 @@ fn toolbar_accent(icon: ChipIcon) -> Color32 {
     }
 }
 
-fn studio_icon_only_btn(
+/// Araç çubuğu kartı: renkli simge rozeti + etiket + alt renk şeridi.
+fn studio_tile(
     ui: &mut Ui,
     icon: ChipIcon,
     label: &str,
@@ -1225,103 +1226,61 @@ fn studio_icon_only_btn(
     active: bool,
     enabled: bool,
 ) -> bool {
-    let size = vec2(58.0, 43.0);
+    let galley_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), bold_font(11.0), Color32::BLACK)
+        .size()
+        .x;
+    let w = (galley_w + 20.0).max(68.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 62.0), sense);
     let accent = toolbar_accent(icon);
-    let fill = if !enabled {
-        colors::INPUT_DISABLED_BG
-    } else if resp.hovered() || active {
-        accent
-    } else {
-        Color32::from_rgb(239, 245, 252)
+    let hot = enabled && resp.hovered();
+    let pressed = enabled && resp.is_pointer_button_down_on();
+    let tint = |a: f32| {
+        let m = |c: u8| (255.0 - (255.0 - c as f32) * a) as u8;
+        Color32::from_rgb(m(accent.r()), m(accent.g()), m(accent.b()))
     };
-    let border = if enabled { accent } else { colors::BORDER_LIGHT };
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(7), fill);
-    painter.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.2, border), egui::StrokeKind::Inside);
-    let icon_color = if !enabled { colors::TEXT_DISABLED } else if resp.hovered() || active { Color32::WHITE } else { accent };
-    let ic_rect = Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 15.0), vec2(19.0, 19.0));
-    match icon {
-        ChipIcon::Bitmap(ic) => paint_icon(painter, ic_rect, ic, enabled),
-        ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, icon_color),
-    }
-       let text_color = if !enabled { colors::TEXT_DISABLED } else if resp.hovered() || active { Color32::WHITE } else { Color32::from_rgb(35, 48, 65) };
-    let galley = painter.layout_no_wrap(label.to_owned(), bold_font(10.5), text_color);
-    painter.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, rect.bottom() - galley.size().y - 4.0), galley, text_color);
-    let resp = if !tooltip.is_empty() {
-        resp.on_hover_text(tooltip)
-    } else {
-        resp
-    };
-    enabled && resp.clicked()
-
-}
-
-fn studio_icon_chip(
-    ui: &mut Ui,
-    icon: ChipIcon,
-    label: &str,
-    tooltip: &str,
-    active: bool,
-    enabled: bool,
-) -> bool {
-    let text_col = if !enabled {
-        colors::TEXT_DISABLED
+    let (fill, badge, ink, text) = if !enabled {
+        (colors::INPUT_DISABLED_BG, colors::BORDER_LIGHT, Color32::WHITE, colors::TEXT_DISABLED)
     } else if active {
-        colors::WIN_BLUE
+        (accent, Color32::WHITE, accent, Color32::WHITE)
     } else {
-        colors::TEXT_BLACK
+        (tint(if hot { 0.24 } else { 0.09 }), accent, Color32::WHITE, Color32::from_rgb(30, 42, 60))
     };
-    let font = if active { bold_font(11.0) } else { regular_font(11.0) };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text_col);
-    let w = (galley.size().x + 34.0).clamp(66.0, 112.0);
-    let h = 43.0;
-    let accent = toolbar_accent(icon);
-
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), sense);
-
-    let (fill, border) = if !enabled {
-        (colors::INPUT_DISABLED_BG, colors::BORDER_LIGHT)
-    } else if active || resp.hovered() {
-        (accent, accent)
-    } else {
-        (Color32::from_rgb(239, 245, 252), accent)
-    };
-
-    let paint_text_col = if !enabled { colors::TEXT_DISABLED } else if active || resp.hovered() { Color32::WHITE } else { accent };
+    let body = if pressed { rect.translate(vec2(0.0, 1.0)) } else { rect };
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(7), fill);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(7),
-        Stroke::new(1.1_f32, border),
-        egui::StrokeKind::Inside,
-    );
-
-    let ic_rect = Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 14.0), vec2(17.0, 17.0));
+    let round = CornerRadius::same(10);
+    painter.rect_filled(body, round, fill);
+    let line = if enabled { if hot { accent } else { tint(0.45) } } else { colors::BORDER_LIGHT };
+    painter.rect_stroke(body, round, Stroke::new(if hot { 2.0_f32 } else { 1.0 }, line), egui::StrokeKind::Inside);
+    let badge_rect = Rect::from_center_size(egui::pos2(body.center().x, body.top() + 22.0), vec2(34.0, 32.0));
+    painter.rect_filled(badge_rect, CornerRadius::same(9), badge);
+    let ic_rect = Rect::from_center_size(badge_rect.center(), vec2(22.0, 22.0));
     match icon {
-        ChipIcon::Bitmap(ic) => paint_icon(painter, ic_rect, ic, enabled),
-        ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, paint_text_col),
+        ChipIcon::Bitmap(ic) => {
+            // Renkli bitmap simgeler beyaz zemin üstünde okunur kalsın
+            painter.rect_filled(ic_rect.expand(2.0), CornerRadius::same(5), Color32::WHITE);
+            paint_icon(painter, ic_rect, ic, enabled);
+        }
+        ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, ink),
     }
+    let galley = painter.layout_no_wrap(label.to_owned(), bold_font(11.0), text);
     painter.galley(
-        egui::pos2(rect.center().x - galley.size().x * 0.5, rect.bottom() - galley.size().y - 5.0),
+        egui::pos2(body.center().x - galley.size().x * 0.5, body.bottom() - galley.size().y - 8.0),
         galley,
-        paint_text_col,
+        text,
     );
-
+    if enabled {
+        let strip = Rect::from_center_size(egui::pos2(body.center().x, body.bottom() - 4.0), vec2(w * 0.55, 3.0));
+        painter.rect_filled(strip, CornerRadius::same(2), if active { Color32::WHITE } else { accent });
+    }
     let clicked = enabled && resp.clicked();
     if !tooltip.is_empty() {
         resp.on_hover_text(tooltip);
     }
     clicked
 }
-
 
 fn studio_flashing_update_alert(ui: &mut Ui, tag: &str) -> bool {
     ui.ctx()

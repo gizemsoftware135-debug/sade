@@ -1,6 +1,6 @@
 [package]
 name = "stoll_kalip_editoru"
-version = "6.3.7"
+version = "6.4.0"
 edition = "2021"
 authors = ["GİZEM YAZILIM"]
 license = "MIT"

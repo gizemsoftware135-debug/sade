@@ -6986,7 +6986,7 @@ impl eframe::App for KalipEditorApp {
                 4 if !self.compare.active => actions.push(AppAction::SwapLeftRightAll),
                 5 if !self.compare.active => actions.push(AppAction::SelectAllElements),
                 // Önce kaydet; kaydetme iptal ya da hatalıysa program kapanmaz
-                2 if !self.do_save_all() => {}
+                2 if !(self.do_save_all() && self.do_save(false)) => {}
                 1..=3 => {
                     KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
                     KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);

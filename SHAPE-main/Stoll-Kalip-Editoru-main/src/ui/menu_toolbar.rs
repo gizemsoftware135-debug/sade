@@ -1168,6 +1168,19 @@ pub fn show_toolbar(
                     actions.push(AppAction::ShowAbout);
                 }
 
+                // ── Tablo satır yüksekliği (Ctrl + tekerlek ile aynı, kalıcı) ──
+                let row_h = state.user_settings.grid_row_height.unwrap_or(28.0);
+                for (plus, label, tip, step) in [
+                    (false, tr_en("Satır −", "Row −"), tr_en("Tablo satırlarını küçült", "Shorter table rows"), -2.0),
+                    (true, tr_en("Satır +", "Row +"), tr_en("Tablo satırlarını büyüt", "Taller table rows"), 2.0),
+                ] {
+                    let next = (row_h + step).clamp(16.0, 48.0);
+                    if studio_tile(ui, ChipIcon::Rows(plus), label, tip, false, next != row_h) {
+                        state.user_settings.grid_row_height = Some(next);
+                        let _ = state.user_settings.save();
+                    }
+                }
+
                 if let Some(tag) = available_update_tag {
                     if studio_flashing_update_alert(ui, tag) {
                         actions.push(AppAction::ShowAbout);
@@ -1192,6 +1205,8 @@ pub fn show_toolbar(
 enum ChipIcon {
     Bitmap(IconKind),
     Glyph(StudioGlyph),
+    /// Satır yüksekliği simgesi: `true` büyüt (+), `false` küçült (−).
+    Rows(bool),
 }
 
 fn toolbar_micro_icon(ui: &mut Ui, kind: IconKind, size: f32) {
@@ -1212,6 +1227,8 @@ fn toolbar_accent(icon: ChipIcon) -> Color32 {
         ChipIcon::Glyph(StudioGlyph::Mirror) => Color32::from_rgb(0, 137, 153),
         ChipIcon::Glyph(StudioGlyph::Columns) => Color32::from_rgb(80, 105, 180),
         ChipIcon::Glyph(StudioGlyph::UpdateAlert) => Color32::from_rgb(205, 65, 65),
+        ChipIcon::Rows(true) => Color32::from_rgb(20, 150, 90),
+        ChipIcon::Rows(false) => Color32::from_rgb(200, 80, 60),
         ChipIcon::Bitmap(_) => Color32::from_rgb(65, 110, 175),
         _ => Color32::from_rgb(70, 105, 155),
     }
@@ -1264,6 +1281,19 @@ fn studio_tile(
             paint_icon(painter, ic_rect, ic, enabled);
         }
         ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, ink),
+        ChipIcon::Rows(plus) => {
+            let pen = Stroke::new(2.2_f32, ink);
+            let (l, c) = (ic_rect.left(), ic_rect.center());
+            // Solda tablo satırları, sağda + / − işareti
+            for dy in [-6.0_f32, 0.0, 6.0] {
+                painter.line_segment([egui::pos2(l + 1.0, c.y + dy), egui::pos2(l + 11.0, c.y + dy)], pen);
+            }
+            let x = l + 17.5;
+            painter.line_segment([egui::pos2(x - 4.5, c.y), egui::pos2(x + 4.5, c.y)], pen);
+            if plus {
+                painter.line_segment([egui::pos2(x, c.y - 4.5), egui::pos2(x, c.y + 4.5)], pen);
+            }
+        }
     }
     let galley = painter.layout_no_wrap(label.to_owned(), bold_font(11.0), text);
     painter.galley(

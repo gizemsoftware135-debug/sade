@@ -8,13 +8,13 @@ pub mod colors {
     use egui::Color32;
 
     /// Window shell background (`#EAEEF4` — soft eye-friendly slate)
-    pub const CHROME_BG: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub const CHROME_BG: Color32 = Color32::from_rgb(0xEA, 0xEE, 0xF4);
     /// Elevated card / menu bar background (`#F7F8FB` — soft off-white)
-    pub const CARD_BG: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub const CARD_BG: Color32 = Color32::from_rgb(0xF7, 0xF8, 0xFB);
     /// Menu bar background (`#F7F8FB`)
-    pub const MENU_BG: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub const MENU_BG: Color32 = Color32::from_rgb(0xF7, 0xF8, 0xFB);
     /// Editable input / cell background (`#FAFBFE` — soft near-white)
-    pub const INPUT_BG: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub const INPUT_BG: Color32 = Color32::from_rgb(0xFA, 0xFB, 0xFE);
     /// Disabled input / panel sunken background (`#EBEEF4`)
     pub const INPUT_DISABLED_BG: Color32 = Color32::from_rgb(0xEB, 0xEE, 0xF4);
     /// Read-only / greyed grid cell background (`#D4D8E0`)
@@ -208,8 +208,7 @@ pub fn set_classic_theme(enabled: bool) {
 }
 
 pub fn is_classic_theme() -> bool {
-    // Beyaz tasarım her zaman kullanılır (klasik gri görünüm kapalı).
-    false
+    CLASSIC_THEME.load(Ordering::Relaxed)
 }
 
 pub fn chrome_bg() -> Color32 {

@@ -1183,6 +1183,13 @@ pub fn show_toolbar(
     );
 }
 
+#[derive(Clone, Copy)]
+enum ChipIcon {
+    Bitmap(IconKind),
+    Glyph(StudioGlyph),
+    Clock,
+}
+
 fn toolbar_micro_icon(ui: &mut Ui, kind: IconKind, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     paint_icon(ui.painter(), rect, kind, true);

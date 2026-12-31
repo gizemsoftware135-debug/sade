@@ -1172,39 +1172,22 @@ pub fn handle_titlebar_drag(
         pos2(close_rect.left().max(bar_rect.left()), bar_rect.max.y),
     );
     let drag_resp = ui.interact(drag_rect, win_id.with("tb_drag"), Sense::drag());
-    let pos_id = win_id.with("tb_pos");
-    let start_id = win_id.with("tb_drag_start_pos");
-
-    // drag_delta() is cumulative from the start of the gesture. Always apply it
-    // to the position captured at drag start; adding it to the already-updated
-    // position every frame causes acceleration/jitter and makes the dialog jump.
-    if drag_resp.drag_started() {
-        let start_pos = ui
-            .ctx()
-            .data(|d| d.get_temp::<egui::Pos2>(pos_id))
-            .unwrap_or(default_pos);
-        ui.ctx().data_mut(|d| d.insert_temp(start_id, start_pos));
-    }
     if drag_resp.dragged() {
-        let start_pos = ui
-            .ctx()
-            .data(|d| d.get_temp::<egui::Pos2>(start_id))
-            .unwrap_or_else(|| {
-                ui.ctx()
-                    .data(|d| d.get_temp::<egui::Pos2>(pos_id))
-                    .unwrap_or(default_pos)
-            });
         let delta = drag_resp.drag_delta();
         if delta != Vec2::ZERO {
-            // Do not clamp to ctx.screen_rect(): that rectangle belongs to the
-            // current viewport/monitor and prevents dragging onto another screen.
-            let next = start_pos + delta;
+            let pos_id = win_id.with("tb_pos");
+            let cur = ui
+                .ctx()
+                .data(|d| d.get_temp::<egui::Pos2>(pos_id))
+                .unwrap_or(default_pos);
+            let sr = ui.ctx().screen_rect();
+            let next = pos2(
+                (cur.x + delta.x).clamp(sr.left() - 80.0, (sr.right() - 80.0).max(sr.left())),
+                (cur.y + delta.y).clamp(sr.top(), (sr.bottom() - 32.0).max(sr.top())),
+            );
             ui.ctx().data_mut(|d| d.insert_temp(pos_id, next));
             ui.ctx().request_repaint();
         }
-    }
-    if drag_resp.drag_stopped() {
-        ui.ctx().data_mut(|d| d.remove::<egui::Pos2>(start_id));
     }
 }
 

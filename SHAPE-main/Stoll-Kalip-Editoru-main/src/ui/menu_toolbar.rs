@@ -1246,11 +1246,16 @@ fn studio_icon_only_btn(
         ChipIcon::Bitmap(ic) => paint_icon(painter, ic_rect, ic, enabled),
         ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, icon_color),
     }
-    let text_color = if !enabled { colors::TEXT_DISABLED } else if resp.hovered() || active { Color32::WHITE } else { Color32::from_rgb(35, 48, 65) };
+       let text_color = if !enabled { colors::TEXT_DISABLED } else if resp.hovered() || active { Color32::WHITE } else { Color32::from_rgb(35, 48, 65) };
     let galley = painter.layout_no_wrap(label.to_owned(), bold_font(10.5), text_color);
     painter.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, rect.bottom() - galley.size().y - 4.0), galley, text_color);
-    if !tooltip.is_empty() { resp.on_hover_text(tooltip); }
+    let resp = if !tooltip.is_empty() {
+        resp.on_hover_text(tooltip)
+    } else {
+        resp
+    };
     enabled && resp.clicked()
+
 }
 
 fn studio_icon_chip(

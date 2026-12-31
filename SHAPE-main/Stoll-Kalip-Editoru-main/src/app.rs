@@ -6977,7 +6977,7 @@ impl eframe::App for KalipEditorApp {
             self.paste_fill_lines();
         }
 
-        // Ölçü kutusunun yanındaki butonlar (grid_table.rs)
+            // Ölçü kutusunun yanındaki butonlar (grid_table.rs)
         if let Some(no) =
             ctx.data_mut(|d| d.remove_temp::<u8>(egui::Id::new("yan_buton_req")))
         {
@@ -6985,14 +6985,24 @@ impl eframe::App for KalipEditorApp {
                 // Karşılaştırma açıkken eleman işlemleri yapılmaz
                 4 if !self.compare.active => actions.push(AppAction::SwapLeftRightAll),
                 5 if !self.compare.active => actions.push(AppAction::SelectAllElements),
-                1..=3 => {
-                    KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
+                2 => {
+                    if self.do_save_all() {
+                        KAPANISTA_M1_G.store(true, std::sync::atomic::Ordering::Relaxed);
+                        KAPANISTA_M1_K.store(false, std::sync::atomic::Ordering::Relaxed);
+                        actions.push(AppAction::Exit);
+                    } else {
+                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                1 | 3 => {
+                    KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
                     KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);
                     actions.push(AppAction::Exit);
                 }
                 _ => {}
             }
         }
+
 
         // Execute emitted actions
         if !actions.is_empty() {

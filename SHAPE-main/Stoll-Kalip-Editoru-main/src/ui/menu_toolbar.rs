@@ -1362,6 +1362,12 @@ fn studio_icon_only_btn(
         (renk, renk)
     };
 
+    let glyph_col = if enabled {
+        colors::TEXT_BLACK
+    } else {
+        colors::TEXT_DISABLED
+    };
+
     let painter = ui.painter();
     painter.rect_filled(rect, ui_radius(8), fill);
     painter.rect_stroke(

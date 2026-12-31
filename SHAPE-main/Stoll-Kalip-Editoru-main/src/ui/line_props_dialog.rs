@@ -211,7 +211,8 @@ pub struct LinePropsDialogState {
     /// Secondary OS viewport state (used when opened on top of `Çizgi editörü`).
     vp_open_pos: Option<egui::Pos2>,
     vp_just_opened: bool,
-    vp_open_h: f32,
+    vp_open_size: egui::Vec2,
+    vp_last_size: Option<egui::Vec2>,
     vp_last_pos: Option<egui::Pos2>,
     vp_owner_attached: bool,
     last_vp_always_on_top: Option<(bool, bool)>,
@@ -264,8 +265,9 @@ impl Default for LinePropsDialogState {
             cached_cat_choices: None,
             vp_open_pos: None,
             vp_just_opened: false,
-            vp_open_h: 560.0,
-            vp_last_pos: None,
+            vp_open_size: egui::vec2(568.0, 560.0),
+            vp_last_size: load_lp_window().map(|(_, size)| size),
+            vp_last_pos: load_lp_window().map(|(pos, _)| pos),
             vp_owner_attached: false,
             last_vp_always_on_top: None,
             pending_m3_hover: None,
@@ -903,16 +905,19 @@ impl LinePropsDialogState {
                 self.vp_open_pos = ctx.input(|i| i.viewport().outer_rect).map(|main_r| {
                     let ppp = ctx.pixels_per_point().max(0.5);
                     let h = (main_r.height() - 50.0).clamp(440.0, 800.0);
-                    self.vp_open_h = h;
+                    // Son kullanılan boyut; ilk açılışta ekrana sığan varsayılan
+                    let size = self.vp_last_size.unwrap_or_else(|| egui::vec2(568.0, h));
+                    self.vp_open_size = size;
+                    let (w, h) = (size.x.max(500.0), size.y.max(440.0));
                     // Son bırakıldığı yer (2. ekran dahil); ilk açılışta ana pencerenin ortası
                     let start = self
                         .vp_last_pos
-                        .unwrap_or_else(|| main_r.center() - vec2(284.0, (h + 40.0) * 0.5));
+                        .unwrap_or_else(|| main_r.center() - vec2(w * 0.5, (h + 40.0) * 0.5));
                     let mut x = start.x.round();
                     let mut y = start.y.round();
                     let px_x = (x * ppp).round() as i32;
                     let px_y = (y * ppp).round() as i32;
-                    let px_w = (568.0 * ppp).round() as i32;
+                    let px_w = (w * ppp).round() as i32;
                     let px_h = ((h + 40.0) * ppp).round() as i32;
                     if let Some((_hmon, work)) = stoll_kalip_editoru::catalog::monitor_work_area_for_rect(
                         px_x,
@@ -1004,7 +1009,7 @@ impl LinePropsDialogState {
         let vp_id = egui::ViewportId::from_hash_of("line_props_os_viewport");
         let vp_builder = egui::ViewportBuilder::default()
             .with_title(&title)
-            .with_inner_size([568.0, self.vp_open_h])
+            .with_inner_size(self.vp_open_size)
             .with_min_inner_size([500.0, 440.0])
             .with_resizable(true)
             .with_minimize_button(false)
@@ -1078,6 +1083,11 @@ impl LinePropsDialogState {
                     let want_top = state.always_on_top;
                     if let Some(r) = vp_ctx.input(|i| i.viewport().outer_rect) {
                         self.vp_last_pos = Some(r.min);
+                    }
+                    // Küçültülmüş pencerenin boyutunu kaydetme
+                    let size = vp_ctx.screen_rect().size();
+                    if size.x >= 500.0 && size.y >= 440.0 {
+                        self.vp_last_size = Some(size);
                     }
                 if self.last_vp_always_on_top != Some((want_top, curve_open)) {
                     self.last_vp_always_on_top = Some((want_top, curve_open));
@@ -1194,6 +1204,9 @@ impl LinePropsDialogState {
         }
 
         if do_close {
+            if let (Some(pos), Some(size)) = (self.vp_last_pos, self.vp_last_size) {
+                save_lp_window(pos, size);
+            }
             if state.curve_editor_req.is_some() {
                 handoff_focus_from_line_props(&title);
             }
@@ -7107,6 +7120,30 @@ impl RefLineSelectDialogState {
 
 /// Attach `Çizgi editörü` (or main `Kalıp Editörü`) as the Win32 owner (`GWLP_HWNDPARENT`)
 /// of the `LinePropsDialog` OS window so it ALWAYS stays above `Çizgi editörü`.
+/// Pencerenin son yeri ve boyutu (program kapanıp açılınca da korunur).
+fn lp_window_file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA")?;
+    Some(std::path::PathBuf::from(base).join("StollKalipEditoru").join("cizgi_penceresi.txt"))
+}
+
+fn load_lp_window() -> Option<(egui::Pos2, egui::Vec2)> {
+    let text = std::fs::read_to_string(lp_window_file()?).ok()?;
+    let v: Vec<f32> = text.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+    match v[..] {
+        [x, y, w, h] if w >= 500.0 && h >= 440.0 => Some((egui::pos2(x, y), egui::vec2(w, h))),
+        _ => None,
+    }
+}
+
+fn save_lp_window(pos: egui::Pos2, size: egui::Vec2) {
+    if let Some(path) = lp_window_file() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, format!("{} {} {} {}", pos.x, pos.y, size.x, size.y));
+    }
+}
+
 #[cfg(windows)]
 fn attach_line_props_window_owner(props_title: &str, always_on_top: bool, curve_open: bool) -> bool {
     type Hwnd = isize;

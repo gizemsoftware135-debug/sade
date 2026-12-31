@@ -7887,12 +7887,22 @@ impl KalipEditorApp {
             .get(src)
             .is_some_and(|e| matches!(e.art_tag_id, 2 | 7));
         let snapshot = self.doc.clone();
-        let new_idx = if neck { None } else { duplicate_element(&mut self.doc, src) };
+        let ana = self
+            .doc
+            .elements
+            .get(src)
+            .filter(|e| e.element_type() == ElementType::BasicShape)
+            .cloned();
+        let new_idx = match ana {
+            Some(el) => insert_cloned_element(&mut self.doc, ana_eleman_kopyasi(el)),
+            None if neck => None,
+            None => duplicate_element(&mut self.doc, src),
+        };
         let Some(new_idx) = new_idx else {
             self.state.set_status(
                 tr_en(
-                    "Ana kesim ve yaka elemanı çoğaltılamaz.",
-                    "The basic shape and neckline cannot be duplicated.",
+                    "Yaka elemanı çoğaltılamaz.",
+                    "The neckline cannot be duplicated.",
                 ),
                 true,
             );
@@ -7968,16 +7978,16 @@ impl KalipEditorApp {
         let yaka_var = matches!(el.art_tag_id, 2 | 7)
             && self.doc.elements.iter().any(|e| matches!(e.art_tag_id, 2 | 7));
         let snapshot = self.doc.clone();
-        let new_idx = if yaka_var || el.element_type() == ElementType::BasicShape {
+        let new_idx = if yaka_var {
             None
         } else {
-            insert_cloned_element(&mut self.doc, el)
+            insert_cloned_element(&mut self.doc, ana_eleman_kopyasi(el))
         };
         let Some(new_idx) = new_idx else {
             self.state.set_status(
                 tr_en(
-                    "Ana kesim ya da ikinci yaka yeni eleman olarak eklenemez.",
-                    "The basic shape or a second neckline cannot be added.",
+                    "İkinci yaka elemanı eklenemez.",
+                    "A second neckline cannot be added.",
                 ),
                 true,
             );
@@ -8079,6 +8089,20 @@ impl KalipEditorApp {
             false,
         );
     }
+}
+
+/// Bir kalıpta tek ana kesim olur: ana elemanın kopyası "Açıklık" türünde eklenir
+/// (tür sonradan sol paneldeki "Tür" listesinden değiştirilebilir).
+fn ana_eleman_kopyasi(
+    mut el: stoll_kalip_editoru::model::ShapeElement,
+) -> stoll_kalip_editoru::model::ShapeElement {
+    if el.element_type() == ElementType::BasicShape {
+        el.art_tag_id = ElementType::Opening.to_id();
+        if el.name.trim().is_empty() {
+            el.name = tr_en("Ana kopya", "Basic copy").to_string();
+        }
+    }
+    el
 }
 
 /// Hedef dosyasında bu programın PID'i yazıyorsa dosyayı siler ve "yeni eleman mı" bilgisini döner.

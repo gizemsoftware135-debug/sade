@@ -887,7 +887,7 @@ pub fn show_toolbar(
         })
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
 
                 // ── Icon-Only File actions + Always-on-Top Pin ───────────────────
                 if studio_tile(
@@ -1248,9 +1248,9 @@ fn studio_tile(
         .layout_no_wrap(label.to_owned(), bold_font(11.0), Color32::BLACK)
         .size()
         .x;
-    let w = (galley_w + 20.0).max(68.0);
+    let w = (galley_w + 8.0).max(46.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 62.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 54.0), sense);
     let accent = toolbar_accent(icon);
     let hot = enabled && resp.hovered();
     let pressed = enabled && resp.is_pointer_button_down_on();
@@ -1271,9 +1271,9 @@ fn studio_tile(
     painter.rect_filled(body, round, fill);
     let line = if enabled { if hot { accent } else { tint(0.45) } } else { colors::BORDER_LIGHT };
     painter.rect_stroke(body, round, Stroke::new(if hot { 2.0_f32 } else { 1.0 }, line), egui::StrokeKind::Inside);
-    let badge_rect = Rect::from_center_size(egui::pos2(body.center().x, body.top() + 22.0), vec2(34.0, 32.0));
+    let badge_rect = Rect::from_center_size(egui::pos2(body.center().x, body.top() + 19.0), vec2(30.0, 27.0));
     painter.rect_filled(badge_rect, CornerRadius::same(9), badge);
-    let ic_rect = Rect::from_center_size(badge_rect.center(), vec2(22.0, 22.0));
+    let ic_rect = Rect::from_center_size(badge_rect.center(), vec2(20.0, 20.0));
     match icon {
         ChipIcon::Bitmap(ic) => {
             // Renkli bitmap simgeler beyaz zemin üstünde okunur kalsın
@@ -1297,7 +1297,7 @@ fn studio_tile(
     }
     let galley = painter.layout_no_wrap(label.to_owned(), bold_font(11.0), text);
     painter.galley(
-        egui::pos2(body.center().x - galley.size().x * 0.5, body.bottom() - galley.size().y - 8.0),
+        egui::pos2(body.center().x - galley.size().x * 0.5, body.bottom() - galley.size().y - 7.0),
         galley,
         text,
     );

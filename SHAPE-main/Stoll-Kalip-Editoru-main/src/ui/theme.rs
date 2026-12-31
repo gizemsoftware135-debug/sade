@@ -1,4 +1,4 @@
-﻿use egui::{
+use egui::{
     pos2, Color32, CornerRadius, FontFamily, FontId, Margin, Rect, Sense, Shadow, Stroke, Style,
     TextStyle, Ui, Vec2, Visuals,
 };
@@ -8,25 +8,25 @@ pub mod colors {
     use egui::Color32;
 
     /// Window shell background (`#EAEEF4` — soft eye-friendly slate)
-    pub const CHROME_BG: Color32 = Color32::from_rgb(0xEA, 0xEE, 0xF4);
+    pub const CHROME_BG: Color32 = Color32::from_rgb(0xDD, 0xE3, 0xF8);
     /// Elevated card / menu bar background (`#F7F8FB` — soft off-white)
-    pub const CARD_BG: Color32 = Color32::from_rgb(0xF7, 0xF8, 0xFB);
+    pub const CARD_BG: Color32 = Color32::from_rgb(0xF6, 0xF7, 0xFF);
     /// Menu bar background (`#F7F8FB`)
-    pub const MENU_BG: Color32 = Color32::from_rgb(0xF7, 0xF8, 0xFB);
+    pub const MENU_BG: Color32 = Color32::from_rgb(0xE0, 0xE7, 0xFF);
     /// Editable input / cell background (`#FAFBFE` — soft near-white)
-    pub const INPUT_BG: Color32 = Color32::from_rgb(0xFA, 0xFB, 0xFE);
+    pub const INPUT_BG: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
     /// Disabled input / panel sunken background (`#EBEEF4`)
     pub const INPUT_DISABLED_BG: Color32 = Color32::from_rgb(0xEB, 0xEE, 0xF4);
     /// Read-only / greyed grid cell background (`#D4D8E0`)
     pub const CELL_READONLY_BG: Color32 = Color32::from_rgb(0xD4, 0xD8, 0xE0);
     /// Button face inside grid (`Kavis` button)
-    pub const CELL_BTN_BG: Color32 = Color32::from_rgb(0xF1, 0xF4, 0xF9);
+    pub const CELL_BTN_BG: Color32 = Color32::from_rgb(0xE0, 0xE7, 0xFF);
     /// Closing row highlight green (`#DCFCE7`)
     pub const CLOSING_ROW_GREEN: Color32 = Color32::from_rgb(0xDC, 0xFC, 0xE7);
     /// Positive / closing text green (`#16A34A`)
     pub const CLOSING_ROW_TEXT: Color32 = Color32::from_rgb(0x16, 0xA3, 0x4A);
     /// Studio CAD canvas background (`#F8FAFC` / subtle slate)
-    pub const CANVAS_BLUE: Color32 = Color32::from_rgb(0x78, 0xA0, 0xC8);
+    pub const CANVAS_BLUE: Color32 = Color32::from_rgb(0x7C, 0x9B, 0xE0);
     /// Bright green shape contour outline
     pub const CONTOUR_GREEN: Color32 = Color32::from_rgb(0x11, 0xFF, 0x7C);
     /// Center symmetry axis white (`#FFFFFF`)
@@ -39,24 +39,24 @@ pub mod colors {
     pub const GRAPH_GRID: Color32 = Color32::from_rgb(0xA0, 0xB8, 0xD0);
 
     /// Crisp 1px Studio borders
-    pub const BORDER_DARK: Color32 = Color32::from_rgb(0xCB, 0xD5, 0xE1);
-    pub const BORDER_MID: Color32 = Color32::from_rgb(0xDC, 0xE2, 0xEC);
-    pub const BORDER_LIGHT: Color32 = Color32::from_rgb(0xE2, 0xE8, 0xF0);
-    pub const BORDER_BLACK: Color32 = Color32::from_rgb(0xDC, 0xE2, 0xEC);
+    pub const BORDER_DARK: Color32 = Color32::from_rgb(0x81, 0x8C, 0xF8);
+    pub const BORDER_MID: Color32 = Color32::from_rgb(0xA5, 0xB4, 0xFC);
+    pub const BORDER_LIGHT: Color32 = Color32::from_rgb(0xC7, 0xD2, 0xFE);
+    pub const BORDER_BLACK: Color32 = Color32::from_rgb(0xA5, 0xB4, 0xFC);
     #[allow(dead_code)]
     pub const BORDER_3D_HI: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-    pub const BORDER_3D_LO: Color32 = Color32::from_rgb(0xCB, 0xD5, 0xE1);
+    pub const BORDER_3D_LO: Color32 = Color32::from_rgb(0x81, 0x8C, 0xF8);
 
     /// Primary blue & hover accents
-    pub const WIN_BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
-    pub const WIN_BLUE_FILL: Color32 = Color32::from_rgb(0xC7, 0xDF, 0xFD);
-    pub const WIN_BLUE_HOVER: Color32 = Color32::from_rgb(0xEF, 0xF6, 0xFF);
-    pub const CELL_FOCUS_BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
-    pub const ROW_SELECT_TINT: Color32 = Color32::from_rgb(0xDB, 0xEA, 0xFE);
+    pub const WIN_BLUE: Color32 = Color32::from_rgb(0x4F, 0x46, 0xE5);
+    pub const WIN_BLUE_FILL: Color32 = Color32::from_rgb(0xC7, 0xD2, 0xFE);
+    pub const WIN_BLUE_HOVER: Color32 = Color32::from_rgb(0xEE, 0xF2, 0xFF);
+    pub const CELL_FOCUS_BLUE: Color32 = Color32::from_rgb(0x4F, 0x46, 0xE5);
+    pub const ROW_SELECT_TINT: Color32 = Color32::from_rgb(0xFD, 0xE6, 0x8A);
 
     /// Text colors
     pub const TEXT_BLACK: Color32 = Color32::from_rgb(0x1E, 0x29, 0x3B);
-    pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0x64, 0x74, 0x8B);
+    pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0x37, 0x30, 0xA3);
     pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0x94, 0xA3, 0xB8);
     pub const CURVE_GLYPH_BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
     pub const STATUS_ERR_RED: Color32 = Color32::from_rgb(0xDC, 0x26, 0x26);
@@ -208,7 +208,8 @@ pub fn set_classic_theme(enabled: bool) {
 }
 
 pub fn is_classic_theme() -> bool {
-    CLASSIC_THEME.load(Ordering::Relaxed)
+    // Yeni renkli tasarım her zaman kullanılır (klasik gri görünüm kapalı).
+    false
 }
 
 pub fn chrome_bg() -> Color32 {

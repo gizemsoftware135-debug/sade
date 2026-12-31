@@ -6503,6 +6503,7 @@ impl eframe::App for KalipEditorApp {
             self.execute_actions_now(ctx, vec![deferred]);
         }
         self.sync_window_title(ctx);
+        self.surukle_birak_kutulari(ctx);
 
         if self.capture.is_none() && !self.apply_startup_window_placement(ctx) {
             self.track_window_geometry(ctx);
@@ -6799,8 +6800,10 @@ impl eframe::App for KalipEditorApp {
             self.eleman_surukle_birak(idx);
         }
         // Başka pencereden bize bırakılan eleman var mı?
-        if bize_birakildi() {
-            self.eleman_al();
+        match bize_birakildi() {
+            Some(true) => self.eleman_al_yeni(),
+            Some(false) => self.eleman_al(),
+            None => {}
         }
 
                  let onizlenen = self
@@ -7819,6 +7822,174 @@ impl KalipEditorApp {
         }
     }
 
+    /// Eleman sürüklenirken sol üstte iki bırakma kutusu gösterir.
+    /// Kutuların dışına bırakmak eskisi gibi çalışır.
+    fn surukle_birak_kutulari(&mut self, ctx: &egui::Context) {
+        let Some(src) = egui::DragAndDrop::payload::<ElementDragPayload>(ctx) else {
+            return;
+        };
+        let pos = ctx.input(|i| i.pointer.latest_pos());
+        let birakildi = ctx.input(|i| i.pointer.any_released());
+        let size = egui::vec2(150.0, 76.0);
+        let bas = egui::pos2(30.0, 180.0);
+        let kutular = [
+            (
+                egui::Rect::from_min_size(bas, size),
+                tr_en("➕ Bu programa\nYENİ ELEMAN", "➕ This program\nNEW ELEMENT"),
+                egui::Color32::from_rgb(20, 140, 90),
+            ),
+            (
+                egui::Rect::from_min_size(bas + egui::vec2(size.x + 10.0, 0.0), size),
+                tr_en("➡ Diğer EXE'ye\nYENİ ELEMAN", "➡ Other EXE\nNEW ELEMENT"),
+                egui::Color32::from_rgb(40, 100, 200),
+            ),
+        ];
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("surukle_kutulari"),
+        ));
+        let mut secilen = None;
+        for (i, (rect, text, color)) in kutular.into_iter().enumerate() {
+            let ustunde = pos.is_some_and(|p| rect.contains(p));
+            if ustunde {
+                secilen = Some(i);
+            }
+            painter.rect_filled(rect, 10.0, if ustunde { color } else { egui::Color32::WHITE });
+            painter.rect_stroke(
+                rect,
+                10.0,
+                egui::Stroke::new(3.0_f32, color),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::proportional(14.0),
+                if ustunde { egui::Color32::WHITE } else { color },
+            );
+        }
+        if let (true, Some(kutu)) = (birakildi, secilen) {
+            egui::DragAndDrop::clear_payload(ctx);
+            if kutu == 0 {
+                self.eleman_yeni_ekle(src.0);
+            } else {
+                self.diger_exe_ye_yeni(src.0);
+            }
+        }
+    }
+
+    /// Elemanın kopyasını bu kalıba yeni eleman olarak ekler.
+    fn eleman_yeni_ekle(&mut self, src: usize) {
+        let neck = self
+            .doc
+            .elements
+            .get(src)
+            .is_some_and(|e| matches!(e.art_tag_id, 2 | 7));
+        let snapshot = self.doc.clone();
+        let new_idx = if neck { None } else { duplicate_element(&mut self.doc, src) };
+        let Some(new_idx) = new_idx else {
+            self.state.set_status(
+                tr_en(
+                    "Ana kesim ve yaka elemanı çoğaltılamaz.",
+                    "The basic shape and neckline cannot be duplicated.",
+                ),
+                true,
+            );
+            return;
+        };
+        self.reset_element_scoped_modals();
+        self.undo
+            .push(tr_en("Sürükleyerek yeni eleman", "New element by drag"), &snapshot);
+        self.yeni_elemani_sec(new_idx);
+        self.state
+            .set_status(tr_en("Yeni eleman eklendi.", "New element added."), false);
+    }
+
+    fn yeni_elemani_sec(&mut self, idx: usize) {
+        self.state.selected_elem = idx;
+        self.state.table_mode = TableMode::LeftLines;
+        self.state.active_table_side = LineSide::Left;
+        self.state.selected_rows.clear();
+        self.state.focused_cell = None;
+    }
+
+    /// Elemanı açık olan diğer editör penceresine "yeni eleman" olarak gönderir.
+    fn diger_exe_ye_yeni(&mut self, idx: usize) {
+        let Some((hedef_pid, hwnd)) = diger_editor() else {
+            self.state.set_status(
+                tr_en(
+                    "Açık başka bir editör yok. Önce ikinci programı açın.",
+                    "No other editor is open. Start a second one first.",
+                ),
+                true,
+            );
+            return;
+        };
+        let Some((_, txt)) = eleman_tasi_dosyalari() else {
+            return;
+        };
+        let _ = std::fs::remove_file(&txt);
+        let secili = self.state.selected_elem;
+        self.state.selected_elem = idx;
+        self.eleman_gonder();
+        self.state.selected_elem = secili;
+        if txt.exists() {
+            let hedef = txt.with_file_name("eleman_hedef.txt");
+            match std::fs::write(hedef, format!("{hedef_pid} yeni")) {
+                Ok(()) => {
+                    pencereyi_uyandir(hwnd);
+                    self.state.set_status(
+                        tr_en("Eleman diğer programa gönderildi.", "Element sent to the other program."),
+                        false,
+                    );
+                }
+                Err(e) => self.state.set_status(e.to_string(), true),
+            }
+        }
+    }
+
+    /// Gönderilen elemanı hiçbir şeyin üzerine yazmadan yeni eleman olarak ekler.
+    fn eleman_al_yeni(&mut self) {
+        let Some((shp, txt)) = eleman_tasi_dosyalari() else {
+            return;
+        };
+        let el = std::fs::read_to_string(&txt)
+            .ok()
+            .and_then(|t| t.trim().parse::<usize>().ok())
+            .and_then(|i| load_file(&shp).ok()?.elements.get(i).cloned());
+        let Some(el) = el else {
+            self.state.set_status(
+                tr_en("Gönderilen eleman okunamadı.", "Could not read the sent element."),
+                true,
+            );
+            return;
+        };
+        let yaka_var = matches!(el.art_tag_id, 2 | 7)
+            && self.doc.elements.iter().any(|e| matches!(e.art_tag_id, 2 | 7));
+        let snapshot = self.doc.clone();
+        let new_idx = if yaka_var || el.element_type() == ElementType::BasicShape {
+            None
+        } else {
+            insert_cloned_element(&mut self.doc, el)
+        };
+        let Some(new_idx) = new_idx else {
+            self.state.set_status(
+                tr_en(
+                    "Ana kesim ya da ikinci yaka yeni eleman olarak eklenemez.",
+                    "The basic shape or a second neckline cannot be added.",
+                ),
+                true,
+            );
+            return;
+        };
+        self.reset_element_scoped_modals();
+        self.undo.push(tr_en("Eleman al (yeni)", "Receive as new"), &snapshot);
+        self.yeni_elemani_sec(new_idx);
+        self.state
+            .set_status(tr_en("Gelen eleman yeni eleman olarak eklendi.", "Received as a new element."), false);
+    }
+
     /// Diğer pencerenin gönderdiği elemanı, bu pencerede seçili olan elemanın yerine yazar.
     fn eleman_al(&mut self) {
         let Some((shp, txt)) = eleman_tasi_dosyalari() else {
@@ -7910,17 +8081,17 @@ impl KalipEditorApp {
     }
 }
 
-/// Hedef dosyasında bu programın PID'i yazıyorsa dosyayı siler ve true döner.
-fn bize_birakildi() -> bool {
+/// Hedef dosyasında bu programın PID'i yazıyorsa dosyayı siler ve "yeni eleman mı" bilgisini döner.
+fn bize_birakildi() -> Option<bool> {
     let Some((_, txt)) = eleman_tasi_dosyalari() else {
-        return false;
+        return None;
     };
     let hedef = txt.with_file_name("eleman_hedef.txt");
     let Ok(icerik) = std::fs::read_to_string(&hedef) else {
-        return false;
+        return None;
     };
-    if icerik.trim() != std::process::id().to_string() {
-        return false;
+    if icerik.split_whitespace().next() != Some(std::process::id().to_string().as_str()) {
+        return None;
     }
     // 5 saniyeden eski istek geçersiz sayılır.
     let taze = std::fs::metadata(&hedef)
@@ -7929,8 +8100,70 @@ fn bize_birakildi() -> bool {
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|s| s.as_secs() < 5);
     let _ = std::fs::remove_file(&hedef);
-    taze
+    taze.then(|| icerik.trim().ends_with("yeni"))
 }
+
+/// Açık olan diğer editör penceresi (en üstteki): (PID, pencere).
+#[cfg(windows)]
+fn diger_editor() -> Option<(u32, isize)> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, l: isize) -> i32;
+        fn IsWindowVisible(h: isize) -> i32;
+        fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+        fn GetWindowTextW(h: isize, t: *mut u16, n: i32) -> i32;
+    }
+    unsafe extern "system" fn bul(h: isize, l: isize) -> i32 {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            let mut t = [0u16; 512];
+            let n = GetWindowTextW(h, t.as_mut_ptr(), t.len() as i32).max(0) as usize;
+            if pid != std::process::id()
+                && IsWindowVisible(h) != 0
+                && ["Stoll Kalıp Editörü", "Stoll Shape Editor"]
+                    .iter()
+                    .any(|ad| String::from_utf16_lossy(&t[..n]).contains(ad))
+            {
+                *(l as *mut Option<(u32, isize)>) = Some((pid, h));
+                return 0;
+            }
+            1
+        }
+    }
+    let mut sonuc: Option<(u32, isize)> = None;
+    unsafe {
+        EnumWindows(bul, &mut sonuc as *mut _ as isize);
+    }
+    sonuc
+}
+
+/// Diğer pencereyi öne getirir ve yeniden çizdirir ki gelen elemanı hemen alsın.
+#[cfg(windows)]
+fn pencereyi_uyandir(h: isize) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn IsIconic(h: isize) -> i32;
+        fn ShowWindow(h: isize, c: i32) -> i32;
+        fn SetForegroundWindow(h: isize) -> i32;
+        fn InvalidateRect(h: isize, r: *const u8, e: i32) -> i32;
+    }
+    unsafe {
+        if IsIconic(h) != 0 {
+            ShowWindow(h, 9);
+        }
+        SetForegroundWindow(h);
+        InvalidateRect(h, std::ptr::null(), 0);
+    }
+}
+
+#[cfg(not(windows))]
+fn diger_editor() -> Option<(u32, isize)> {
+    None
+}
+
+#[cfg(not(windows))]
+fn pencereyi_uyandir(_h: isize) {}
 
 /// İmlecin altında başka bir Stoll Kalıp Editörü penceresi varsa PID'ini döner.
 #[cfg(windows)]

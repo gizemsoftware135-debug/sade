@@ -908,7 +908,7 @@ impl LinePropsDialogState {
                     // Son kullanılan boyut; ilk açılışta ekrana sığan varsayılan
                     let size = self.vp_last_size.unwrap_or_else(|| egui::vec2(568.0, h));
                     self.vp_open_size = size;
-                    let (w, h) = (size.x.max(500.0), size.y.max(440.0));
+                    let (w, h) = (size.x.max(500.0), size.y.max(200.0));
                     // Son bırakıldığı yer (2. ekran dahil); ilk açılışta ana pencerenin ortası
                     let start = self
                         .vp_last_pos
@@ -1010,7 +1010,7 @@ impl LinePropsDialogState {
         let vp_builder = egui::ViewportBuilder::default()
             .with_title(&title)
             .with_inner_size(self.vp_open_size)
-            .with_min_inner_size([500.0, 440.0])
+            .with_min_inner_size([500.0, 200.0])
             .with_resizable(true)
             .with_minimize_button(false)
             .with_maximize_button(false);
@@ -1086,7 +1086,7 @@ impl LinePropsDialogState {
                     }
                     // Küçültülmüş pencerenin boyutunu kaydetme
                     let size = vp_ctx.screen_rect().size();
-                    if size.x >= 500.0 && size.y >= 440.0 {
+                    if size.x >= 500.0 && size.y >= 200.0 {
                         self.vp_last_size = Some(size);
                     }
                 if self.last_vp_always_on_top != Some((want_top, curve_open)) {
@@ -1119,6 +1119,8 @@ impl LinePropsDialogState {
                 egui::CentralPanel::default()
                     .frame(Frame::NONE.fill(colors::CHROME_BG).inner_margin(Margin::ZERO))
                     .show(vp_ctx, |ui| {
+                        // Pencere boyu içerik kadar; ekrana sığmazsa kaydırılır
+                        let out = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                         ui.push_id((req.elem_idx, req.side, req.line_idx), |ui| {
                             self.show_dialog_body(
                                 ui,
@@ -1135,6 +1137,17 @@ impl LinePropsDialogState {
                                 &mut do_close,
                             );
                         });
+                        });
+                        let max_h = vp_ctx
+                            .input(|i| i.viewport().monitor_size)
+                            .map_or(900.0, |m| (m.y - 90.0).max(300.0));
+                        let want = out.content_size.y.ceil().clamp(200.0, max_h);
+                        let now = vp_ctx.screen_rect().size();
+                        if (want - now.y).abs() > 1.5 {
+                            vp_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                                egui::vec2(now.x, want),
+                            ));
+                        }
                     });
             }
         });
@@ -1260,10 +1273,10 @@ impl LinePropsDialogState {
                     })
                     .show(ui, |ui| {
                         ui.allocate_ui_with_layout(
-                            vec2(524.0, 504.0),
+                            vec2(524.0, 1200.0),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
-                                ui.set_min_size(vec2(524.0, 504.0));
+                                ui.set_min_width(524.0);
 
                                 match self.active_tab {
                                     0 => self.show_tab_genel(
@@ -1318,7 +1331,8 @@ impl LinePropsDialogState {
                     || self.point_sides != self.orig_point_sides;
 
                 // ── 3. Footer Buttons: Tamam | İptal | Uygula ────────────────────
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let footer = vec2(ui.min_rect().width(), 23.0);
+                ui.allocate_ui_with_layout(footer, egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
 
                     if win32_button(ui, tr_en("Uygula", "Apply"), vec2(72.0, 23.0), is_dirty).clicked() {
@@ -7130,7 +7144,7 @@ fn load_lp_window() -> Option<(egui::Pos2, egui::Vec2)> {
     let text = std::fs::read_to_string(lp_window_file()?).ok()?;
     let v: Vec<f32> = text.split_whitespace().filter_map(|t| t.parse().ok()).collect();
     match v[..] {
-        [x, y, w, h] if w >= 500.0 && h >= 440.0 => Some((egui::pos2(x, y), egui::vec2(w, h))),
+        [x, y, w, h] if w >= 500.0 && h >= 200.0 => Some((egui::pos2(x, y), egui::vec2(w, h))),
         _ => None,
     }
 }

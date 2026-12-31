@@ -711,6 +711,11 @@ fn show_yan_butonlar(ctx: &egui::Context, kutu: egui::Rect) {
             tr_en("Tüm Elemanları Göster", "Show All Elements"),
             Color32::from_rgb(0x2E, 0x7D, 0x32),
         ),
+        (
+            6,
+            tr_en("KALIBI BUL VE AL", "FIND SHAPE FOR M1"),
+            Color32::from_rgb(0x00, 0x79, 0x6B),
+        ),
     ];
 
     // Ölçü çerçevesiyle aynı görünümde ikinci çerçeve, alt kenarları hizalı

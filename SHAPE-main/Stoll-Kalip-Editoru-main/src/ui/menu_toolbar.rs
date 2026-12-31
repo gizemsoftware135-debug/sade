@@ -1164,113 +1164,6 @@ pub fn show_toolbar(
                     actions.push(AppAction::ShowAbout);
                 }
 
-                // ── Hakkında Yanında: Hesap Makinesi + Saat/Tarih/Gün Formu
-                let clock_state_id = egui::Id::new("clock_date_form_open_state");
-                let mut clock_open = ui
-                    .ctx()
-                    .data(|d| d.get_temp::<bool>(clock_state_id).unwrap_or(false));
-
-                // Hesap Makinesi ve Saat/Tarih: yan yana, aynı boyutta
-                if studio_icon_chip(
-                    ui,
-                    ChipIcon::Glyph(StudioGlyph::Info),
-                    tr_en("Hesap Makinesi", "Calculator"),
-                    tr_en("Sistem hesap makinesini aç", "Open system calculator"),
-                    false,
-                    true,
-                ) {
-                    open_system_calculator();
-                }
-
-                // Saat formunun açılacağı konum (butonun hemen altı)
-                let clock_pos = ui.cursor().left_top();
-
-                if studio_icon_chip(
-                    ui,
-                    ChipIcon::Clock,
-                    tr_en("Saat ve Tarih", "Clock & Date"),
-                    tr_en(
-                        "Büyük saat, tarih ve gün formunu aç/kapat",
-                        "Toggle large clock, date and day form",
-                    ),
-                    clock_open,
-                    true,
-                ) {
-                    clock_open = !clock_open;
-                }
-
-                if clock_open {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(500));
-
-                    let now_secs = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0);
-
-                    let local_secs = now_secs + 3 * 3600;
-                    let days_since_epoch = local_secs / 86400;
-                    let secs_of_day = local_secs % 86400;
-
-                    let hour = (secs_of_day / 3600) as u32;
-                    let minute = ((secs_of_day % 3600) / 60) as u32;
-                    let second = (secs_of_day % 60) as u32;
-
-                    let (year, month, day, weekday_idx) =
-                        civil_from_days(days_since_epoch as i64);
-
-                    let day_name = match weekday_idx {
-                        0 => tr_en("PAZAR", "SUNDAY"),
-                        1 => tr_en("PAZARTESİ", "MONDAY"),
-                        2 => tr_en("SALI", "TUESDAY"),
-                        3 => tr_en("ÇARŞAMBA", "WEDNESDAY"),
-                        4 => tr_en("PERŞEMBE", "THURSDAY"),
-                        5 => tr_en("CUMA", "FRIDAY"),
-                        _ => tr_en("CUMARTESİ", "SATURDAY"),
-                    };
-
-                    let mut win_open = clock_open;
-                    egui::Window::new(tr_en("Saat, Tarih ve Gün", "Time, Date & Day"))
-                        .id(egui::Id::new("hesap_makinesi_alti_saat_tarih_formu"))
-                        .default_pos(egui::pos2(clock_pos.x, clock_pos.y + 30.0))
-                        .collapsible(false)
-                        .resizable(false)
-                        .open(&mut win_open)
-                        .show(ui.ctx(), |win_ui| {
-                            win_ui.set_min_width(300.0);
-                            win_ui.vertical_centered(|win_ui| {
-                                win_ui.add_space(4.0);
-                                win_ui.label(
-                                    egui::RichText::new(day_name)
-                                        .font(bold_font(22.0))
-                                        .color(colors::WIN_BLUE),
-                                );
-                                win_ui.add_space(4.0);
-                                win_ui.label(
-                                    egui::RichText::new(format!(
-                                        "{:02}:{:02}:{:02}",
-                                        hour, minute, second
-                                    ))
-                                    .font(bold_font(34.0))
-                                    .color(colors::TEXT_BLACK),
-                                );
-                                win_ui.add_space(4.0);
-                                win_ui.label(
-                                    egui::RichText::new(format!(
-                                        "{:02}.{:02}.{:04}",
-                                        day, month, year
-                                    ))
-                                    .font(bold_font(22.0))
-                                    .color(colors::TEXT_SECONDARY),
-                                );
-                                win_ui.add_space(6.0);
-                            });
-                        });
-                    clock_open = win_open;
-                }
-
-                ui.ctx().data_mut(|d| d.insert_temp(clock_state_id, clock_open));
-
                 if let Some(tag) = available_update_tag {
                     if studio_flashing_update_alert(ui, tag) {
                         actions.push(AppAction::ShowAbout);
@@ -1288,28 +1181,6 @@ pub fn show_toolbar(
         ],
         Stroke::new(1.0_f32, colors::BORDER_MID),
     );
-}
-
-fn civil_from_days(days: i64) -> (i32, u32, u32, usize) {
-    let weekday = ((days + 4).rem_euclid(7)) as usize; // 1970-01-01 = Perşembe (4) -> 0=Pazar..6=Cumartesi
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if m <= 2 { y + 1 } else { y };
-    (year as i32, m as u32, d as u32, weekday)
-}
-
-#[derive(Clone, Copy)]
-enum ChipIcon {
-    Bitmap(IconKind),
-    Glyph(StudioGlyph),
-    Clock,
 }
 
 fn toolbar_micro_icon(ui: &mut Ui, kind: IconKind, size: f32) {
@@ -1568,36 +1439,6 @@ fn menu_radio_item(
     let btn = egui::Button::new(egui::RichText::new(text).font(regular_font(11.5)))
         .shortcut_text(shortcut);
     ui.add_enabled(enabled, btn).clicked()
-}
-
-fn open_system_calculator() {
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("calc.exe").spawn();
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .arg("-a")
-            .arg("Calculator")
-            .spawn();
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        for cmd in [
-            "gnome-calculator",
-            "kcalc",
-            "xfce4-calculator",
-            "qalculate-gtk",
-            "bc",
-        ] {
-            if std::process::Command::new(cmd).spawn().is_ok() {
-                break;
-            }
-        }
-    }
 }
 
 /// Draw a small mini shape preview thumbnail inside `rect` (used by Left Panel element strip & Top Panel).

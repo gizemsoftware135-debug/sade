@@ -98,7 +98,7 @@ static KAPANISTA_M1_K: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 /// Gizli bir PowerShell başlatır: bu program kapanınca m1.exe (M1plus)
 /// penceresini öne getirir ve verilen tuşa (G ya da K) basar.
-fn m1plus_tusu_gonder(tus: &str) {
+fn m1plus_tusu_gonder(tus: char) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -6464,11 +6464,11 @@ impl eframe::App for KalipEditorApp {
         self.persist_window_settings_now();
         // "Kapat + M1plus G" seçildiyse kapanırken G tuşunu gönder.
         if KAPANISTA_M1_G.load(std::sync::atomic::Ordering::Relaxed) {
-            m1plus_tusu_gonder("g");
+            m1plus_tusu_gonder('g');
         }
         // "M1'den kalıp al" seçildiyse K: M1plus kalıbı yeni açılan editöre verir.
         if KAPANISTA_M1_K.load(std::sync::atomic::Ordering::Relaxed) {
-            m1plus_tusu_gonder("k");
+            m1plus_tusu_gonder('k');
         }
     }
 
@@ -6985,8 +6985,6 @@ impl eframe::App for KalipEditorApp {
                 // Karşılaştırma açıkken eleman işlemleri yapılmaz
                 4 if !self.compare.active => actions.push(AppAction::SwapLeftRightAll),
                 5 if !self.compare.active => actions.push(AppAction::SelectAllElements),
-                // Önce kaydet; kaydetme iptal ya da hatalıysa program kapanmaz
-                2 if !(self.do_save_all() && self.do_save(false)) => {}
                 1..=3 => {
                     KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
                     KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);

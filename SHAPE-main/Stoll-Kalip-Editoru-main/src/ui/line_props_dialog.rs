@@ -211,8 +211,10 @@ pub struct LinePropsDialogState {
     /// Secondary OS viewport state (used when opened on top of `Çizgi editörü`).
     vp_open_pos: Option<egui::Pos2>,
     vp_just_opened: bool,
+    vp_open_h: f32,
+    vp_last_pos: Option<egui::Pos2>,
     vp_owner_attached: bool,
-    last_vp_always_on_top: Option<bool>,
+    last_vp_always_on_top: Option<(bool, bool)>,
     /// Transient per-frame Stoll M1plus OLE `M3Modules` drag-and-drop state.
     pending_m3_hover: Option<(String, Option<String>, egui::Pos2)>,
     pending_m3_drop: Option<(String, Option<String>, egui::Pos2)>,
@@ -262,6 +264,8 @@ impl Default for LinePropsDialogState {
             cached_cat_choices: None,
             vp_open_pos: None,
             vp_just_opened: false,
+            vp_open_h: 560.0,
+            vp_last_pos: None,
             vp_owner_attached: false,
             last_vp_always_on_top: None,
             pending_m3_hover: None,
@@ -898,17 +902,23 @@ impl LinePropsDialogState {
                     .and_then(|cp| if cp.points.is_empty() { None } else { Some(0) });
                 self.vp_open_pos = ctx.input(|i| i.viewport().outer_rect).map(|main_r| {
                     let ppp = ctx.pixels_per_point().max(0.5);
-                    let mut x = (main_r.center().x - 568.0 * 0.5).round();
-                    let mut y = (main_r.center().y - 610.0 * 0.5).round();
+                    let h = (main_r.height() - 50.0).clamp(440.0, 800.0);
+                    self.vp_open_h = h;
+                    // Son bırakıldığı yer (2. ekran dahil); ilk açılışta ana pencerenin ortası
+                    let start = self
+                        .vp_last_pos
+                        .unwrap_or_else(|| main_r.center() - vec2(284.0, (h + 40.0) * 0.5));
+                    let mut x = start.x.round();
+                    let mut y = start.y.round();
                     let px_x = (x * ppp).round() as i32;
                     let px_y = (y * ppp).round() as i32;
                     let px_w = (568.0 * ppp).round() as i32;
-                    let px_h = (610.0 * ppp).round() as i32;
+                    let px_h = ((h + 40.0) * ppp).round() as i32;
                     if let Some((_hmon, work)) = stoll_kalip_editoru::catalog::monitor_work_area_for_rect(
-                        (main_r.min.x * ppp).round() as i32,
-                        (main_r.min.y * ppp).round() as i32,
-                        (main_r.width() * ppp).round().max(1.0) as i32,
-                        (main_r.height() * ppp).round().max(1.0) as i32,
+                        px_x,
+                        px_y,
+                        px_w,
+                        px_h,
                     ) {
                         let (cx, cy, _cw, _ch) =
                             stoll_kalip_editoru::catalog::clamp_rect_to_work_area(
@@ -988,52 +998,118 @@ impl LinePropsDialogState {
             .encode_to_stitch_count();
         self.default_doubling_seq = state.user_settings.default_doubling_seq;
 
-        if state.curve_editor_req.is_some() {
-            // Render as a dedicated OS window owned by `Çizgi editörü` so it ALWAYS opens
-            // in front of `Çizgi editörü` (never hidden underneath it!).
-            let vp_id = egui::ViewportId::from_hash_of("line_props_os_viewport");
-            let vp_builder = egui::ViewportBuilder::default()
-                .with_title(&title)
-                .with_inner_size([568.0, 560.0])
-                .with_min_inner_size([500.0, 440.0])
-                .with_resizable(true)
-                .with_minimize_button(false)
-                .with_maximize_button(false);
-            let mut vp_builder = vp_builder;
-            if let Some(pos) = self.vp_open_pos {
-                vp_builder = vp_builder.with_position(pos);
-            }
-            ctx.show_viewport_immediate(vp_id, vp_builder, |vp_ctx, class| {
-                if class == egui::ViewportClass::Embedded {
-                    let def_pos = centered_modal_pos(vp_ctx, vec2(560.0, 480.0));
-                    let win_id = egui::Id::new("line_props_modal");
-                    let cur_pos = crate::ui::theme::modal_window_pos(vp_ctx, win_id, def_pos);
-                    egui::Window::new(&title)
-                        .id(win_id)
-                        .title_bar(false)
-                        .collapsible(false)
-                        .movable(false)
-                        .current_pos(cur_pos)
-                        .resizable(false)
-                        .frame(
-                            Frame::NONE
-                                .fill(colors::CHROME_BG)
-                                .stroke(Stroke::new(1.5_f32, colors::BORDER_DARK))
-                                .shadow(modal_shadow())
-                                .inner_margin(Margin::ZERO),
-                        )
-                        .show(vp_ctx, |ui| {
-                            ui.set_min_width(552.0);
-                            ui.set_max_width(566.0);
-                            if paint_win32_dialog_titlebar(
-                                ui,
-                                &title,
-                                "lp_close_x",
-                                win_id,
-                                def_pos,
-                            ) {
-                                open_window = false;
-                            }
+        // Her zaman ayrı Windows penceresi: 2. ekrana ve her yere taşınabilir.
+        // Render as a dedicated OS window owned by `Çizgi editörü` so it ALWAYS opens
+        // in front of `Çizgi editörü` (never hidden underneath it!).
+        let vp_id = egui::ViewportId::from_hash_of("line_props_os_viewport");
+        let vp_builder = egui::ViewportBuilder::default()
+            .with_title(&title)
+            .with_inner_size([568.0, self.vp_open_h])
+            .with_min_inner_size([500.0, 440.0])
+            .with_resizable(true)
+            .with_minimize_button(false)
+            .with_maximize_button(false);
+        let mut vp_builder = vp_builder;
+        if let Some(pos) = self.vp_open_pos {
+            vp_builder = vp_builder.with_position(pos);
+        }
+        ctx.show_viewport_immediate(vp_id, vp_builder, |vp_ctx, class| {
+            if class == egui::ViewportClass::Embedded {
+                let def_pos = centered_modal_pos(vp_ctx, vec2(560.0, 480.0));
+                let win_id = egui::Id::new("line_props_modal");
+                let cur_pos = crate::ui::theme::modal_window_pos(vp_ctx, win_id, def_pos);
+                egui::Window::new(&title)
+                    .id(win_id)
+                    .title_bar(false)
+                    .collapsible(false)
+                    .movable(false)
+                    .current_pos(cur_pos)
+                    .resizable(false)
+                    .frame(
+                        Frame::NONE
+                            .fill(colors::CHROME_BG)
+                            .stroke(Stroke::new(1.5_f32, colors::BORDER_DARK))
+                            .shadow(modal_shadow())
+                            .inner_margin(Margin::ZERO),
+                    )
+                    .show(vp_ctx, |ui| {
+                        ui.set_min_width(552.0);
+                        ui.set_max_width(566.0);
+                        if paint_win32_dialog_titlebar(
+                            ui,
+                            &title,
+                            "lp_close_x",
+                            win_id,
+                            def_pos,
+                        ) {
+                            open_window = false;
+                        }
+                        self.show_dialog_body(
+                            ui,
+                            vp_ctx,
+                            catalog,
+                            &doc_ext_modules,
+                            &doc_np_defs,
+                            is_kw,
+                            doc.header.cut_type == ShapeCutType::KwSleeves.to_id(),
+                            elem_art_id,
+                            is_base_line,
+                            is_closing,
+                            &mut do_apply,
+                            &mut do_close,
+                        );
+                    });
+            } else {
+                vp_ctx.layer_painter(egui::LayerId::background()).rect_filled(
+                    vp_ctx.screen_rect(),
+                    0.0,
+                    colors::CHROME_BG,
+                );
+                crate::ui::ole_drop::ensure_registered_for_thread_windows(vp_ctx);
+                self.pending_m3_hover =
+                    crate::ui::ole_drop::active_hover_module(vp_ctx, Some(&title));
+                self.pending_m3_drop =
+                    crate::ui::ole_drop::take_dropped_module(vp_ctx, Some(&title));
+                if !self.vp_owner_attached {
+                    self.vp_owner_attached =
+                        attach_line_props_window_owner(&title, state.always_on_top, state.curve_editor_req.is_some());
+                }
+                let curve_open = state.curve_editor_req.is_some();
+                    let want_top = state.always_on_top;
+                    if let Some(r) = vp_ctx.input(|i| i.viewport().outer_rect) {
+                        self.vp_last_pos = Some(r.min);
+                    }
+                if self.last_vp_always_on_top != Some((want_top, curve_open)) {
+                    self.last_vp_always_on_top = Some((want_top, curve_open));
+                    vp_ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if want_top {
+                        egui::WindowLevel::AlwaysOnTop
+                    } else {
+                        egui::WindowLevel::Normal
+                    }));
+                    self.vp_owner_attached =
+                        attach_line_props_window_owner(&title, want_top, state.curve_editor_req.is_some());
+                }
+                if self.vp_just_opened {
+                    self.vp_just_opened = false;
+                    vp_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                if vp_ctx.input(|i| i.viewport().close_requested()) {
+                    do_close = true;
+                }
+                if !vp_ctx.wants_keyboard_input() {
+                    vp_ctx.input_mut(|i| {
+                        if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                            do_close = true;
+                        } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                            do_apply = true;
+                            do_close = true;
+                        }
+                    });
+                }
+                egui::CentralPanel::default()
+                    .frame(Frame::NONE.fill(colors::CHROME_BG).inner_margin(Margin::ZERO))
+                    .show(vp_ctx, |ui| {
+                        ui.push_id((req.elem_idx, req.side, req.line_idx), |ui| {
                             self.show_dialog_body(
                                 ui,
                                 vp_ctx,
@@ -1049,142 +1125,9 @@ impl LinePropsDialogState {
                                 &mut do_close,
                             );
                         });
-                } else {
-                    vp_ctx.layer_painter(egui::LayerId::background()).rect_filled(
-                        vp_ctx.screen_rect(),
-                        0.0,
-                        colors::CHROME_BG,
-                    );
-                    crate::ui::ole_drop::ensure_registered_for_thread_windows(vp_ctx);
-                    self.pending_m3_hover =
-                        crate::ui::ole_drop::active_hover_module(vp_ctx, Some(&title));
-                    self.pending_m3_drop =
-                        crate::ui::ole_drop::take_dropped_module(vp_ctx, Some(&title));
-                    if !self.vp_owner_attached {
-                        self.vp_owner_attached =
-                            attach_line_props_window_owner(&title, state.always_on_top);
-                    }
-                    let want_top = state.always_on_top;
-                    if self.last_vp_always_on_top != Some(want_top) {
-                        self.last_vp_always_on_top = Some(want_top);
-                        vp_ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if want_top {
-                            egui::WindowLevel::AlwaysOnTop
-                        } else {
-                            egui::WindowLevel::Normal
-                        }));
-                        self.vp_owner_attached =
-                            attach_line_props_window_owner(&title, want_top);
-                    }
-                    if self.vp_just_opened {
-                        self.vp_just_opened = false;
-                        vp_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                    }
-                    if vp_ctx.input(|i| i.viewport().close_requested()) {
-                        do_close = true;
-                    }
-                    if !vp_ctx.wants_keyboard_input() {
-                        vp_ctx.input_mut(|i| {
-                            if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                                do_close = true;
-                            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                                do_apply = true;
-                                do_close = true;
-                            }
-                        });
-                    }
-                    egui::CentralPanel::default()
-                        .frame(Frame::NONE.fill(colors::CHROME_BG).inner_margin(Margin::ZERO))
-                        .show(vp_ctx, |ui| {
-                            ui.push_id((req.elem_idx, req.side, req.line_idx), |ui| {
-                                self.show_dialog_body(
-                                    ui,
-                                    vp_ctx,
-                                    catalog,
-                                    &doc_ext_modules,
-                                    &doc_np_defs,
-                                    is_kw,
-                                    doc.header.cut_type == ShapeCutType::KwSleeves.to_id(),
-                                    elem_art_id,
-                                    is_base_line,
-                                    is_closing,
-                                    &mut do_apply,
-                                    &mut do_close,
-                                );
-                            });
-                        });
-                }
-            });
-        } else {
-            crate::ui::ole_drop::ensure_registered_for_thread_windows(ctx);
-            self.pending_m3_hover =
-                crate::ui::ole_drop::active_hover_module(ctx, Some("Kalıp Editörü"))
-                    .or_else(|| crate::ui::ole_drop::active_hover_module(ctx, Some("Shape Editor")))
-                    .or_else(|| {
-                        crate::ui::ole_drop::active_hover_module(ctx, Some("Pattern Editor"))
                     });
-            self.pending_m3_drop =
-                crate::ui::ole_drop::take_dropped_module(ctx, Some("Kalıp Editörü"))
-                    .or_else(|| crate::ui::ole_drop::take_dropped_module(ctx, Some("Shape Editor")))
-                    .or_else(|| {
-                        crate::ui::ole_drop::take_dropped_module(ctx, Some("Pattern Editor"))
-                    });
-
-            // Keyboard shortcuts (`DLG-09`): Esc = İptal, Enter (when not typing in a TextEdit) = Tamam
-            if !ctx.wants_keyboard_input() {
-                ctx.input_mut(|i| {
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                        do_close = true;
-                    } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                        do_apply = true;
-                        do_close = true;
-                    }
-                });
             }
-
-            // Keep table rows bright & clickable while LinePropsDialog is open so user can switch rows live!
-            let def_pos = centered_modal_pos(ctx, vec2(560.0, 480.0));
-            let win_id = egui::Id::new("line_props_modal");
-            let cur_pos = crate::ui::theme::modal_window_pos(ctx, win_id, def_pos);
-
-            egui::Window::new(&title)
-                .id(win_id)
-                .title_bar(false)
-                .collapsible(false)
-                .movable(false)
-                .current_pos(cur_pos)
-                .resizable(false)
-                .frame(
-                    Frame::NONE
-                        .fill(colors::CHROME_BG)
-                        .stroke(Stroke::new(1.5_f32, colors::BORDER_DARK))
-                        .shadow(modal_shadow())
-                        .inner_margin(Margin::ZERO),
-                )
-                .show(ctx, |ui| {
-                    ui.set_min_width(552.0);
-                    ui.set_max_width(566.0);
-
-                    // Classic Win32 white `#FFFFFF` titlebar (`222026.png`–`222125.png`, `DLG-01`)
-                    if paint_win32_dialog_titlebar(ui, &title, "lp_close_x", win_id, def_pos) {
-                        open_window = false;
-                    }
-
-                    self.show_dialog_body(
-                        ui,
-                        ctx,
-                        catalog,
-                        &doc_ext_modules,
-                        &doc_np_defs,
-                        is_kw,
-                        doc.header.cut_type == ShapeCutType::KwSleeves.to_id(),
-                        elem_art_id,
-                        is_base_line,
-                        is_closing,
-                        &mut do_apply,
-                        &mut do_close,
-                    );
-                });
-        }
+        });
 
         if !open_window {
             do_close = true;
@@ -7165,7 +7108,7 @@ impl RefLineSelectDialogState {
 /// Attach `Çizgi editörü` (or main `Kalıp Editörü`) as the Win32 owner (`GWLP_HWNDPARENT`)
 /// of the `LinePropsDialog` OS window so it ALWAYS stays above `Çizgi editörü`.
 #[cfg(windows)]
-fn attach_line_props_window_owner(props_title: &str, always_on_top: bool) -> bool {
+fn attach_line_props_window_owner(props_title: &str, always_on_top: bool, curve_open: bool) -> bool {
     type Hwnd = isize;
     const GWLP_HWNDPARENT: i32 = -8;
     const HWND_TOP: Hwnd = 0;
@@ -7243,7 +7186,7 @@ fn attach_line_props_window_owner(props_title: &str, always_on_top: bool) -> boo
     unsafe {
         let tid = GetCurrentThreadId();
         EnumThreadWindows(tid, enum_proc, (&mut found as *mut Found<'_>) as isize);
-        let owner = if found.curve_hwnd != 0 {
+        let owner = if curve_open && found.curve_hwnd != 0 {
             found.curve_hwnd
         } else {
             found.main_hwnd
@@ -7267,7 +7210,7 @@ fn attach_line_props_window_owner(props_title: &str, always_on_top: bool) -> boo
 }
 
 #[cfg(not(windows))]
-fn attach_line_props_window_owner(_props_title: &str, _always_on_top: bool) -> bool {
+fn attach_line_props_window_owner(_props_title: &str, _always_on_top: bool, _curve_open: bool) -> bool {
     true
 }
 

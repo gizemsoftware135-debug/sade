@@ -14,7 +14,7 @@ use stoll_kalip_editoru::model::{
     ElementType, FormDocument, LineSegment, LineSide, UndoStack, YReferenceLine,
 };
 
-use crate::ui::theme::{bold_font, colors, is_classic_theme, regular_font};
+use crate::ui::theme::{bold_font, colors, regular_font};
 use crate::ui::{
     line_function_default_tab, line_function_grid_label_tr, CurveEditorRequest, LinePropsRequest,
     TableMode, UiState,
@@ -212,7 +212,7 @@ impl CadCanvasState {
         let canvas_size = vec2(avail.x.max(240.0), avail.y.max(220.0));
         let (rect, response) = ui.allocate_exact_size(canvas_size, Sense::click_and_drag());
 
-        let classic = is_classic_theme();
+        let classic = true; // çizim alanı her zaman eski mavi görünümde
         let canvas_bg = if classic {
             colors::CANVAS_BLUE
         } else {

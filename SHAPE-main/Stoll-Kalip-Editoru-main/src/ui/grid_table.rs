@@ -925,22 +925,6 @@ fn grid_header_button(
     resp
 }
 
-/// "Satır −" / "Satır +": Ctrl + tekerlek ile aynı ayar; her basışta kaydedilir.
-fn row_height_buttons(ui: &mut Ui, state: &mut UiState, scale: f32) {
-    let cur = state.user_settings.grid_row_height.unwrap_or(28.0);
-    // Sağdan sola dizildiği için önce "+" eklenir
-    for (text, tip, step) in [
-        (tr_en("Satır +", "Row +"), tr_en("Satırları büyüt", "Taller rows"), 2.0),
-        (tr_en("Satır −", "Row −"), tr_en("Satırları küçült", "Shorter rows"), -2.0),
-    ] {
-        let next = (cur + step).clamp(16.0, 48.0);
-        if grid_header_button(ui, text, tip, next != cur, scale).clicked() {
-            state.user_settings.grid_row_height = Some(next);
-            let _ = state.user_settings.save();
-        }
-    }
-}
-
 fn show_lines_card_header(
     ui: &mut Ui,
     doc: &mut FormDocument,
@@ -985,7 +969,6 @@ fn show_lines_card_header(
 
     let render_action_buttons = |ui: &mut Ui, state: &mut UiState, actions: &mut Vec<AppAction>| {
         ui.spacing_mut().item_spacing.x = 2.5 * hdr_scale;
-        row_height_buttons(ui, state, hdr_scale);
         if side == LineSide::Left
             && !elem_mirrored
             && swap_sides_button(ui, hdr_scale).clicked()
@@ -1122,7 +1105,7 @@ fn show_lines_card_header(
     };
 
     let avail_w = ui.available_width();
-    let wrap_actions = !read_only_mirrored && avail_w < 790.0;
+    let wrap_actions = !read_only_mirrored && avail_w < 660.0;
 
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;

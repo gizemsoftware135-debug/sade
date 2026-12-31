@@ -143,70 +143,6 @@ fn klasorde_goster(yol: &std::path::Path) {
     let _ = yol;
 }
 
-static KAPANISTA_M1_ENTER: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Açık M1plus hata penceresindeki `<...shp>` yolunu okur.
-fn m1_aranan_shp() -> Option<std::path::PathBuf> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let betik = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
-            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; \
-            $ids=@(Get-Process -Name 'm1' | ForEach-Object Id); \
-            $t=[System.Windows.Automation.Condition]::TrueCondition; \
-            foreach($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children',$t)){ \
-              if($ids -contains $w.Current.ProcessId){ \
-                foreach($e in $w.FindAll('Descendants',$t)){ \
-                  if($e.Current.Name -match '<([^<>]+\\.shp)>'){ $Matches[1]; exit } } } }";
-        let cikti = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", betik])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?;
-        let yol = String::from_utf8_lossy(&cikti.stdout)
-            .trim_start_matches('\u{feff}')
-            .trim()
-            .to_string();
-        (!yol.is_empty()).then(|| std::path::PathBuf::from(yol))
-    }
-    #[cfg(not(windows))]
-    None
-}
-
-/// M1plus'ın aradığı `.shp` yoksa kullanıcının seçtiği dosyayı oraya kopyalar.
-/// Var olan dosyanın üzerine yazmaz. `Ok(true)`: K'ya basılabilir.
-fn kalibi_bul() -> Result<bool, String> {
-    let Some(hedef) = m1_aranan_shp() else {
-        return Err(tr_en(
-            "M1plus hata penceresi bulunamadı. M1'de K'ya basın, pencere açıkken tekrar deneyin.",
-            "M1plus error window not found. Press K in M1 and retry while it is open.",
-        )
-        .to_string());
-    };
-    if hedef.exists() {
-        return Ok(true);
-    }
-    let ad = hedef.file_name().map(|a| a.to_string_lossy().into_owned());
-    let Some(kaynak) = rfd::FileDialog::new()
-        .set_title(format!(
-            "{}: {}",
-            tr_en("Doğru kalıbı seçin, aranan", "Pick the right shape for"),
-            ad.unwrap_or_default()
-        ))
-        .add_filter("SHP", &["shp"])
-        .pick_file()
-    else {
-        return Ok(false);
-    };
-    if let Some(klasor) = hedef.parent() {
-        std::fs::create_dir_all(klasor).map_err(|e| e.to_string())?;
-    }
-    std::fs::copy(&kaynak, &hedef).map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
 static NEXT_DOC_SLOT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn alloc_doc_slot_id() -> u64 {
@@ -6532,12 +6468,7 @@ impl eframe::App for KalipEditorApp {
         }
         // "M1'den kalıp al" seçildiyse K: M1plus kalıbı yeni açılan editöre verir.
         if KAPANISTA_M1_K.load(std::sync::atomic::Ordering::Relaxed) {
-            // Hata penceresi açıksa önce Enter ile kapatılır, sonra K'ya basılır
-            if KAPANISTA_M1_ENTER.load(std::sync::atomic::Ordering::Relaxed) {
-                m1plus_tusu_gonder("{ENTER}'); Start-Sleep -Milliseconds 700; $w.SendKeys('k");
-            } else {
-                m1plus_tusu_gonder("k");
-            }
+            m1plus_tusu_gonder("k");
         }
     }
 
@@ -7056,18 +6987,7 @@ impl eframe::App for KalipEditorApp {
                 5 if !self.compare.active => actions.push(AppAction::SelectAllElements),
                 // Önce kaydet; kaydetme iptal ya da hatalıysa program kapanmaz
                 2 if !self.do_save_all() => {}
-                6 => match kalibi_bul() {
-                    Ok(true) => {
-                        KAPANISTA_M1_G.store(false, std::sync::atomic::Ordering::Relaxed);
-                        KAPANISTA_M1_K.store(true, std::sync::atomic::Ordering::Relaxed);
-                        KAPANISTA_M1_ENTER.store(true, std::sync::atomic::Ordering::Relaxed);
-                        actions.push(AppAction::Exit);
-                    }
-                    Ok(false) => {}
-                    Err(mesaj) => self.state.set_status(mesaj, true),
-                },
                 1..=3 => {
-                    KAPANISTA_M1_ENTER.store(false, std::sync::atomic::Ordering::Relaxed);
                     KAPANISTA_M1_G.store(no == 2, std::sync::atomic::Ordering::Relaxed);
                     KAPANISTA_M1_K.store(no == 3, std::sync::atomic::Ordering::Relaxed);
                     actions.push(AppAction::Exit);

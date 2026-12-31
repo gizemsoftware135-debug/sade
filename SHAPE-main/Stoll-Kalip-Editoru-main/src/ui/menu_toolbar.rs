@@ -1317,6 +1317,25 @@ fn toolbar_micro_icon(ui: &mut Ui, kind: IconKind, size: f32) {
     paint_icon(ui.painter(), rect, kind, true);
 }
 
+/// Araç çubuğu butonunun rengi: her yazıya her açılışta aynı renk düşer.
+fn arac_rengi(anahtar: &str) -> Color32 {
+    const RENKLER: [(u8, u8, u8); 8] = [
+        (0x41, 0x69, 0xE1),
+        (0x00, 0x79, 0x6B),
+        (0x7B, 0x1F, 0xA2),
+        (0xC6, 0x28, 0x28),
+        (0xD9, 0x5F, 0x02),
+        (0x2E, 0x7D, 0x32),
+        (0x45, 0x5A, 0x64),
+        (0xAD, 0x14, 0x57),
+    ];
+    let n = anahtar
+        .bytes()
+        .fold(0_usize, |t, b| t.wrapping_mul(31).wrapping_add(b as usize));
+    let (r, g, b) = RENKLER[n % RENKLER.len()];
+    Color32::from_rgb(r, g, b)
+}
+
 fn studio_icon_only_btn(
     ui: &mut Ui,
     icon: ChipIcon,
@@ -1324,7 +1343,7 @@ fn studio_icon_only_btn(
     active: bool,
     enabled: bool,
 ) -> bool {
-    let size = vec2(26.0, 24.0);
+    let size = vec2(32.0, 30.0);
     let sense = if enabled {
         Sense::click()
     } else {
@@ -1332,33 +1351,30 @@ fn studio_icon_only_btn(
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
 
+    let renk = arac_rengi(tooltip);
     let (fill, border) = if !enabled {
         (colors::INPUT_DISABLED_BG, colors::BORDER_LIGHT)
     } else if active {
-        (colors::WIN_BLUE_FILL, colors::WIN_BLUE)
+        (renk.gamma_multiply(0.75), colors::TEXT_BLACK)
     } else if resp.hovered() {
-        (colors::WIN_BLUE_HOVER, colors::WIN_BLUE)
+        (renk.gamma_multiply(0.85), renk)
     } else {
-        (card_bg(), colors::BORDER_MID)
-    };
-    let glyph_col = if !enabled {
-        colors::TEXT_DISABLED
-    } else if active {
-        colors::WIN_BLUE
-    } else {
-        colors::TEXT_BLACK
+        (renk, renk)
     };
 
     let painter = ui.painter();
-    painter.rect_filled(rect, ui_radius(4), fill);
+    painter.rect_filled(rect, ui_radius(8), fill);
     painter.rect_stroke(
         rect,
-        ui_radius(4),
-        Stroke::new(if active { 1.5_f32 } else { 1.0_f32 }, border),
+        ui_radius(8),
+        Stroke::new(if active { 2.5_f32 } else { 1.0_f32 }, border),
         egui::StrokeKind::Inside,
     );
 
     let ic_rect = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+    if enabled {
+        painter.rect_filled(ic_rect.expand(3.0), ui_radius(5), Color32::WHITE);
+    }
     match icon {
         ChipIcon::Bitmap(ic) => paint_icon(painter, ic_rect, ic, enabled),
         ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, glyph_col),
@@ -1380,17 +1396,15 @@ fn studio_icon_chip(
     active: bool,
     enabled: bool,
 ) -> bool {
-    let text_col = if !enabled {
-        colors::TEXT_DISABLED
-    } else if active {
-        colors::WIN_BLUE
+    let text_col = if enabled {
+        Color32::WHITE
     } else {
-        colors::TEXT_BLACK
+        colors::TEXT_DISABLED
     };
-    let font = if active { bold_font(11.0) } else { regular_font(11.0) };
+    let font = bold_font(11.5);
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text_col);
-    let w = (18.0 + galley.size().x + 14.0).max(32.0);
-    let h = 24.0;
+    let w = (22.0 + galley.size().x + 16.0).max(36.0);
+    let h = 30.0;
 
     let sense = if enabled {
         Sense::click()
@@ -1399,51 +1413,39 @@ fn studio_icon_chip(
     };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, h), sense);
 
+    let renk = arac_rengi(label);
     let (fill, border) = if !enabled {
         (colors::INPUT_DISABLED_BG, colors::BORDER_LIGHT)
     } else if active {
-        (colors::WIN_BLUE_FILL, colors::WIN_BLUE)
+        (renk.gamma_multiply(0.75), colors::TEXT_BLACK)
     } else if resp.hovered() {
-        (colors::WIN_BLUE_HOVER, colors::WIN_BLUE)
+        (renk.gamma_multiply(0.85), renk)
     } else {
-        (card_bg(), colors::BORDER_MID)
+        (renk, renk)
     };
 
     let painter = ui.painter();
-    painter.rect_filled(rect, ui_radius(4), fill);
+    painter.rect_filled(rect, ui_radius(8), fill);
     painter.rect_stroke(
         rect,
-        ui_radius(4),
-        Stroke::new(1.0_f32, border),
+        ui_radius(8),
+        Stroke::new(if active { 2.5_f32 } else { 1.0_f32 }, border),
         egui::StrokeKind::Inside,
     );
 
-    let text_x = match icon {
-        ChipIcon::Bitmap(ic) => {
-            let ic_rect = Rect::from_min_size(
-                egui::pos2(rect.left() + 6.0, rect.center().y - 7.0),
-                vec2(14.0, 14.0),
-            );
-            paint_icon(painter, ic_rect, ic, enabled);
-            ic_rect.right() + 4.0
-        }
-        ChipIcon::Glyph(gl) => {
-            let ic_rect = Rect::from_min_size(
-                egui::pos2(rect.left() + 6.0, rect.center().y - 7.0),
-                vec2(14.0, 14.0),
-            );
-            paint_studio_glyph(painter, ic_rect, gl, text_col);
-            ic_rect.right() + 4.0
-        }
-        ChipIcon::Clock => {
-            let ic_rect = Rect::from_min_size(
-                egui::pos2(rect.left() + 6.0, rect.center().y - 7.0),
-                vec2(14.0, 14.0),
-            );
-            paint_clock_icon(painter, ic_rect, text_col);
-            ic_rect.right() + 4.0
-        }
-    };
+    let ic_rect = Rect::from_min_size(
+        egui::pos2(rect.left() + 7.0, rect.center().y - 7.0),
+        vec2(14.0, 14.0),
+    );
+    if enabled {
+        painter.rect_filled(ic_rect.expand(3.0), ui_radius(5), Color32::WHITE);
+    }
+    match icon {
+        ChipIcon::Bitmap(ic) => paint_icon(painter, ic_rect, ic, enabled),
+        ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, colors::TEXT_BLACK),
+        ChipIcon::Clock => paint_clock_icon(painter, ic_rect, colors::TEXT_BLACK),
+    }
+    let text_x = ic_rect.right() + 7.0;
     painter.galley(
         egui::pos2(text_x, rect.center().y - galley.size().y * 0.5),
         galley,

@@ -2021,16 +2021,20 @@ impl KalipEditorApp {
                 AppAction::Undo => {
                     self.state.editing_cell = None;
                     self.cad_canvas.clear_drag();
+                    let was_mirrored = self.current_elem_mirrored();
                     if self.undo.undo(&mut self.doc) {
                         self.clamp_selection_after_doc_change();
+                        self.sync_right_panel_after_history(was_mirrored);
                         self.state.set_status(tr_en("Geri alındı", "Undone"), false);
                     }
                 }
                 AppAction::Redo => {
                     self.state.editing_cell = None;
                     self.cad_canvas.clear_drag();
+                    let was_mirrored = self.current_elem_mirrored();
                     if self.undo.redo(&mut self.doc) {
                         self.clamp_selection_after_doc_change();
+                        self.sync_right_panel_after_history(was_mirrored);
                         self.state.set_status(tr_en("İleri alındı", "Redone"), false);
                     }
                 }
@@ -3606,6 +3610,28 @@ impl KalipEditorApp {
             }
         }
         self.doc.dirty = true;
+    }
+
+    /// Geri Al / İleri Al aynalamayı değiştirdiyse sağ çizgiler panelini de buna uydur.
+    fn sync_right_panel_after_history(&mut self, was_mirrored: bool) {
+        let mirrored = self.current_elem_mirrored();
+        if mirrored == was_mirrored {
+            return;
+        }
+        self.state.right_panel_collapsed = mirrored;
+        self.state.selected_rows.clear();
+        self.state.focused_cell = None;
+        if mirrored {
+            self.state.active_table_side = LineSide::Left;
+            if self.state.table_mode == TableMode::RightLines {
+                self.state.table_mode = TableMode::LeftLines;
+            } else if self.state.table_mode == TableMode::RightMarkers {
+                self.state.table_mode = TableMode::LeftMarkers;
+            }
+            if self.state.line_props_req.is_some_and(|r| r.side == LineSide::Right) {
+                self.state.line_props_req = None;
+            }
+        }
     }
 
     fn clamp_selection_after_doc_change(&mut self) {

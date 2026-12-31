@@ -1159,7 +1159,8 @@ pub fn modal_window_pos(
 }
 
 /// Enables dragging of a `.title_bar(false).movable(false)` modal window strictly via `bar_rect`
-/// (excluding `close_rect`).
+/// (excluding `close_rect`). The drag origin is captured once so egui's cumulative drag_delta
+/// is not repeatedly added to the already-moved window position.
 pub fn handle_titlebar_drag(
     ui: &Ui,
     win_id: egui::Id,
@@ -1172,22 +1173,39 @@ pub fn handle_titlebar_drag(
         pos2(close_rect.left().max(bar_rect.left()), bar_rect.max.y),
     );
     let drag_resp = ui.interact(drag_rect, win_id.with("tb_drag"), Sense::drag());
+    let pos_id = win_id.with("tb_pos");
+    let origin_id = win_id.with("tb_drag_origin");
+
+    if drag_resp.drag_started() {
+        let current_pos = ui
+            .ctx()
+            .data(|d| d.get_temp::<egui::Pos2>(pos_id))
+            .unwrap_or(default_pos);
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(origin_id, current_pos));
+    }
+
     if drag_resp.dragged() {
+        let origin = ui
+            .ctx()
+            .data(|d| d.get_temp::<egui::Pos2>(origin_id))
+            .unwrap_or_else(|| {
+                ui.ctx()
+                    .data(|d| d.get_temp::<egui::Pos2>(pos_id))
+                    .unwrap_or(default_pos)
+            });
         let delta = drag_resp.drag_delta();
-        if delta != Vec2::ZERO {
-            let pos_id = win_id.with("tb_pos");
-            let cur = ui
-                .ctx()
-                .data(|d| d.get_temp::<egui::Pos2>(pos_id))
-                .unwrap_or(default_pos);
-            let sr = ui.ctx().screen_rect();
-            let next = pos2(
-                (cur.x + delta.x).clamp(sr.left() - 80.0, (sr.right() - 80.0).max(sr.left())),
-                (cur.y + delta.y).clamp(sr.top(), (sr.bottom() - 32.0).max(sr.top())),
-            );
-            ui.ctx().data_mut(|d| d.insert_temp(pos_id, next));
-            ui.ctx().request_repaint();
-        }
+        let sr = ui.ctx().screen_rect();
+        let next = pos2(
+            (origin.x + delta.x).clamp(sr.left() - 80.0, (sr.right() - 80.0).max(sr.left())),
+            (origin.y + delta.y).clamp(sr.top(), (sr.bottom() - 32.0).max(sr.top())),
+        );
+        ui.ctx().data_mut(|d| d.insert_temp(pos_id, next));
+        ui.ctx().request_repaint();
+    }
+
+    if drag_resp.drag_stopped() {
+        ui.ctx().data_mut(|d| d.remove::<egui::Pos2>(origin_id));
     }
 }
 

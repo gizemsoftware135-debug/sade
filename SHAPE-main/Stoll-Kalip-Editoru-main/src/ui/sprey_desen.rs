@@ -65,7 +65,7 @@ impl Ayar {
             zemin: rgb(v[0]),
             renk: [rgb(v[1]), rgb(v[2]), rgb(v[3])],
             adet: v[4].clamp(1, 3),
-            yogunluk: v[5].min(200),
+            yogunluk: v[5].min(100),
             yon: v[6].min(4),
             bas: v[7].min(100),
             bit: v[8].min(100),
@@ -140,7 +140,6 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
 }
 
 fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
-    let yog = a.yogunluk as f64 / 200.0;
     (0..w * h)
         .map(|i| {
             let (x, y) = (i % w, i / w);
@@ -149,12 +148,12 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
             // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
             // 0-3: dört yönlü geçiş, 4: bütün alana eşit sprey.
             let p = if a.yon == 4 {
-                yog
+                a.yogunluk as f64 / 100.0
             } else {
                 let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
                 let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
                 let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
-                (1.0 - gecis) * yog
+                (1.0 - gecis) * a.yogunluk as f64 / 100.0
             };
             let r = rastgele(x, y, a.tohum);
             if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
@@ -229,7 +228,7 @@ impl SpreyDesen {
                         ui.color_edit_button_srgb(c);
                     }
                 });
-                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=200).text("Yoğunluk"));
+                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
                 let adlar = [
                     "Alttan üste",
                     "Üstten alta",

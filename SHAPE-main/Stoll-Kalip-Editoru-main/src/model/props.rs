@@ -302,14 +302,11 @@ impl DoublingSettings {
     /// (`true`: left side stays on row `Y`, right side shifts to row `Y - 1`, both half-width).
     pub const SEQ_RIGHT_THEN_LEFT_BIT: i32 = 0x8000;
 
-    /// Bit 30: ters dabling (dışa genişletme) - raking yönü ters çevrilir (VR <-> VL).
-    pub const REVERSE_BIT: i32 = 0x4000_0000;
-
     /// Pack `(margin_left, margin_right)` (each `0..=32767` needles, practically unlimited)
     /// into `[Ausblenden] OffsetX` (`i32`, always non-negative so Stoll parsers accept it).
     pub fn pack_margins(margin_left: i32, margin_right: i32) -> i32 {
         let l = margin_left.clamp(0, 32767) as u32;
-        let r = margin_right.clamp(0, 16383) as u32;
+        let r = margin_right.clamp(0, 32767) as u32;
         ((r << 16) | l) as i32
     }
 
@@ -331,7 +328,7 @@ impl DoublingSettings {
     pub fn unpack_margins(offset_x: i32) -> (i32, i32) {
         let u = offset_x as u32;
         let l = (u & 0x7fff) as i32;
-        let r = ((u >> 16) & 0x3fff) as i32;
+        let r = ((u >> 16) & 0x7fff) as i32;
         (l, r)
     }
 
@@ -340,28 +337,12 @@ impl DoublingSettings {
         offset_x >= 0 && (offset_x & Self::SEQ_RIGHT_THEN_LEFT_BIT) != 0
     }
 
-    pub fn unpack_reverse_flag(offset_x: i32) -> bool {
-        offset_x >= 0 && (offset_x & Self::REVERSE_BIT) != 0
-    }
-
-    /// Paketlenmiş değere ters dabling bitini yazar.
-    pub fn with_reverse(packed: i32, reverse: bool) -> i32 {
-        if reverse {
-            packed | Self::REVERSE_BIT
-        } else {
-            packed & !Self::REVERSE_BIT
-        }
-    }
-
     /// Swap physical left/right exclusion margins when swapping left & right edges,
     /// preserving the sequential doubling flag.
     pub fn swap_margins(offset_x: i32) -> i32 {
         let (l, r) = Self::unpack_margins(offset_x);
         let seq = Self::unpack_seq_flag(offset_x);
-        Self::with_reverse(
-            Self::pack_margins_and_seq(r, l, seq),
-            Self::unpack_reverse_flag(offset_x),
-        )
+        Self::pack_margins_and_seq(r, l, seq)
     }
 }
 
@@ -680,12 +661,12 @@ mod tests {
             (14, 10)
         );
 
-        let max_p = DoublingSettings::pack_margins(32767, 16383);
+        let max_p = DoublingSettings::pack_margins(32767, 32767);
         assert!(max_p > 0);
-        assert_eq!(DoublingSettings::unpack_margins(max_p), (32767, 16383));
+        assert_eq!(DoublingSettings::unpack_margins(max_p), (32767, 32767));
 
         let clamped = DoublingSettings::pack_margins(-5, 99999);
-        assert_eq!(DoublingSettings::unpack_margins(clamped), (0, 16383));
+        assert_eq!(DoublingSettings::unpack_margins(clamped), (0, 32767));
         assert!(!DoublingSettings::unpack_seq_flag(clamped));
 
         let seq_only = DoublingSettings::pack_margins_and_seq(0, 0, true);

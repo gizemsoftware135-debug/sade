@@ -1490,9 +1490,12 @@ impl LinePropsDialogState {
                                 .fade_out
                                 .get_or_insert_with(Default::default)
                                 .offset_x =
-                                stoll_kalip_editoru::model::DoublingSettings::pack_margins_and_seq(
+                                stoll_kalip_editoru::model::DoublingSettings::with_reverse(
+stoll_kalip_editoru::model::DoublingSettings::pack_margins_and_seq(
                                     ml, mr, true,
-                                );
+                                ),
+stoll_kalip_editoru::model::DoublingSettings::unpack_reverse_flag(cur_ox),
+);
                             self.working.ensure_child_slot(KanteChildSlot::FadeOut);
                         }
                         if !self.working.is_curve() {
@@ -2343,6 +2346,8 @@ impl LinePropsDialogState {
                                     let mut seq_rs = DoublingSettings::unpack_seq_flag(raw_ox);
                                     let prev_margins = (margin_l, margin_r);
                                     let prev_seq_rs = seq_rs;
+                                    let mut ters = DoublingSettings::unpack_reverse_flag(raw_ox);
+                                    let prev_ters = ters;
                                     egui::Grid::new("lp_dbl_pos_grid")
                                         .num_columns(2)
                                         .spacing(vec2(10.0, 7.0))
@@ -2442,17 +2447,29 @@ impl LinePropsDialogState {
                                         "Her iki tarafta dabling varsa patlatma (F9/F10) sırasında sağ ve solu otomatik ayırır: sağ altta tamamen biter, sol hemen üstte devam eder (örgü satırındaysa önce örgü örülür, boş satırdaysa doğrudan transfer başlar). Desen Sıraları görünümünde tek grupta kapanır. Tek taraflı dablingde bölme yapılmaz.",
                                         "When both sides have doubling, automatically splits right and left during explode (F9/F10): right finishes below, left continues right above (knits first on a knit row, starts transferring immediately on a blank row). Collapses cleanly in Pattern Rows view. Single-sided doubling is not split.",
                                     ));
+                                    win32_checkbox(
+                                        ui,
+                                        &mut ters,
+                                        tr_en(
+                                            "Ters dabling (dışa genişletme)",
+                                            "Reverse doubling (outward)",
+                                        ),
+                                    );
                                     if dbl != prev_dbl {
                                         props.stitch_count = dbl.encode_to_stitch_count();
                                     }
                                     if (margin_l, margin_r) != prev_margins
                                         || seq_rs != prev_seq_rs
+                                        || ters != prev_ters
                                     {
                                         if !(10..=793).contains(&props.stitch_count) {
                                             props.stitch_count = dbl.encode_to_stitch_count();
                                         }
-                                        let packed = DoublingSettings::pack_margins_and_seq(
-                                            margin_l, margin_r, seq_rs,
+                                        let packed = DoublingSettings::with_reverse(
+                                            DoublingSettings::pack_margins_and_seq(
+                                                margin_l, margin_r, seq_rs,
+                                            ),
+                                            ters,
                                         );
                                         if packed != 0 {
                                             self.working
@@ -2614,9 +2631,12 @@ impl LinePropsDialogState {
                                             stoll_kalip_editoru::model::FadeOutProps::default,
                                         )
                                         .offset_x =
-                                        stoll_kalip_editoru::model::DoublingSettings::pack_margins_and_seq(
+                                        stoll_kalip_editoru::model::DoublingSettings::with_reverse(
+stoll_kalip_editoru::model::DoublingSettings::pack_margins_and_seq(
                                             ml, mr, true,
-                                        );
+                                        ),
+stoll_kalip_editoru::model::DoublingSettings::unpack_reverse_flag(cur_ox),
+);
                                     self.working.ensure_child_slot(KanteChildSlot::FadeOut);
                                 }
                             }

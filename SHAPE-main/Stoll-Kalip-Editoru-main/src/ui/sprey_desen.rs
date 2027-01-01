@@ -13,11 +13,56 @@ pub struct SpreyDesen {
     durum: String,
 }
 
+struct HazirPalet {
+    ad: &'static str,
+    zemin: [u8; 3],
+    renk: [[u8; 3]; 3],
+}
+
+const PALETLER: &[HazirPalet] = &[
+    HazirPalet {
+        ad: "Klasik",
+        zemin: [255, 255, 255],
+        renk: [[200, 30, 30], [30, 80, 200], [20, 140, 70]],
+    },
+    HazirPalet {
+        ad: "Kış",
+        zemin: [240, 244, 248],
+        renk: [[24, 58, 115], [92, 148, 196], [190, 215, 235]],
+    },
+    HazirPalet {
+        ad: "Sonbahar",
+        zemin: [247, 240, 228],
+        renk: [[168, 62, 34], [212, 134, 38], [86, 98, 52]],
+    },
+    HazirPalet {
+        ad: "Okyanus",
+        zemin: [236, 246, 248],
+        renk: [[12, 92, 120], [34, 152, 168], [235, 168, 72]],
+    },
+    HazirPalet {
+        ad: "Pastel",
+        zemin: [252, 249, 252],
+        renk: [[224, 140, 156], [148, 178, 224], [162, 208, 178]],
+    },
+    HazirPalet {
+        ad: "Canlı",
+        zemin: [255, 255, 255],
+        renk: [[235, 38, 92], [250, 185, 20], [42, 165, 225]],
+    },
+    HazirPalet {
+        ad: "Monokrom",
+        zemin: [245, 245, 245],
+        renk: [[35, 35, 35], [105, 105, 105], [175, 175, 175]],
+    },
+];
+
 #[derive(Clone)]
 struct Ayar {
     zemin: [u8; 3],
     renk: [[u8; 3]; 3],
     adet: u32,
+    mod_tipi: u32, // 0: Gradyanlı, 1: Normal (sabit yoğunluk)
     yogunluk: u32,
     yon: u32,
     bas: u32,
@@ -27,10 +72,12 @@ struct Ayar {
 
 impl Default for Ayar {
     fn default() -> Self {
+        let p = &PALETLER[0];
         Self {
-            zemin: [255, 255, 255],
-            renk: [[200, 30, 30], [30, 80, 200], [20, 140, 70]],
+            zemin: p.zemin,
+            renk: p.renk,
             adet: 1,
+            mod_tipi: 0,
             yogunluk: 80,
             yon: 0,
             bas: 0,
@@ -41,11 +88,33 @@ impl Default for Ayar {
 }
 
 impl Ayar {
+    fn palet_uygula(&mut self, i: usize) {
+        if let Some(p) = PALETLER.get(i) {
+            self.zemin = p.zemin;
+            self.renk = p.renk;
+        }
+    }
+
+    fn eslesen_palet(&self) -> Option<&'static str> {
+        PALETLER
+            .iter()
+            .find(|p| p.zemin == self.zemin && p.renk == self.renk)
+            .map(|p| p.ad)
+    }
+
     fn sayilar(&self) -> Vec<u32> {
         let rgb = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
         let mut v = vec![rgb(self.zemin)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
-        v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
+        v.extend([
+            self.adet,
+            self.mod_tipi,
+            self.yogunluk,
+            self.yon,
+            self.bas,
+            self.bit,
+            self.tohum,
+        ]);
         v
     }
 
@@ -54,7 +123,7 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        if v.len() != 10 {
+        if v.len() != 11 {
             return Self::default();
         }
         let rgb = |n: u32| {
@@ -65,11 +134,12 @@ impl Ayar {
             zemin: rgb(v[0]),
             renk: [rgb(v[1]), rgb(v[2]), rgb(v[3])],
             adet: v[4].clamp(1, 3),
-            yogunluk: v[5].min(100),
-            yon: v[6].min(3),
-            bas: v[7].min(100),
-            bit: v[8].min(100),
-            tohum: v[9],
+            mod_tipi: v[5].min(1),
+            yogunluk: v[6].min(100),
+            yon: v[7].min(3),
+            bas: v[8].min(100),
+            bit: v[9].min(100),
+            tohum: v[10],
         }
     }
 
@@ -143,13 +213,18 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
     (0..w * h)
         .map(|i| {
             let (x, y) = (i % w, i / w);
-            let fx = x as f64 / (w.max(2) - 1) as f64;
-            let fy = y as f64 / (h.max(2) - 1) as f64;
-            // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
-            let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
-            let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
-            let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
-            let p = (1.0 - gecis) * a.yogunluk as f64 / 100.0;
+            let yogunluk = a.yogunluk as f64 / 100.0;
+            let p = if a.mod_tipi == 1 {
+                yogunluk
+            } else {
+                let fx = x as f64 / (w.max(2) - 1) as f64;
+                let fy = y as f64 / (h.max(2) - 1) as f64;
+                // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
+                let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
+                let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
+                let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
+                (1.0 - gecis) * yogunluk
+            };
             let r = rastgele(x, y, a.tohum);
             if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
                 a.renk[((r >> 32) % a.adet as u64) as usize]
@@ -211,6 +286,17 @@ impl SpreyDesen {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(230.0);
+                let aktif_palet = a.eslesen_palet().unwrap_or("Özel");
+                egui::ComboBox::from_label("Palet")
+                    .selected_text(aktif_palet)
+                    .show_ui(ui, |ui| {
+                        for (i, p) in PALETLER.iter().enumerate() {
+                            let secili = aktif_palet == p.ad;
+                            if ui.selectable_label(secili, p.ad).clicked() {
+                                a.palet_uygula(i);
+                            }
+                        }
+                    });
                 ui.horizontal(|ui| {
                     ui.label("Zemin:");
                     ui.color_edit_button_srgb(&mut a.zemin);
@@ -222,17 +308,28 @@ impl SpreyDesen {
                         ui.color_edit_button_srgb(c);
                     }
                 });
-                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
-                let adlar = ["Alttan üste", "Üstten alta", "Soldan sağa", "Sağdan sola"];
-                egui::ComboBox::from_label("Yön")
-                    .selected_text(adlar[a.yon as usize])
+                let mod_adlari = ["Gradyanlı", "Normal"];
+                egui::ComboBox::from_label("Mod")
+                    .selected_text(mod_adlari[a.mod_tipi as usize])
                     .show_ui(ui, |ui| {
-                        for (i, ad) in adlar.iter().enumerate() {
-                            ui.selectable_value(&mut a.yon, i as u32, *ad);
+                        for (i, ad) in mod_adlari.iter().enumerate() {
+                            ui.selectable_value(&mut a.mod_tipi, i as u32, *ad);
                         }
                     });
-                ui.add(egui::Slider::new(&mut a.bas, 0..=100).text("Başlangıç %"));
-                ui.add(egui::Slider::new(&mut a.bit, 0..=100).text("Bitiş %"));
+                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
+                let gradyan_aktif = a.mod_tipi == 0;
+                ui.add_enabled_ui(gradyan_aktif, |ui| {
+                    let adlar = ["Alttan üste", "Üstten alta", "Soldan sağa", "Sağdan sola"];
+                    egui::ComboBox::from_label("Yön")
+                        .selected_text(adlar[a.yon as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, ad) in adlar.iter().enumerate() {
+                                ui.selectable_value(&mut a.yon, i as u32, *ad);
+                            }
+                        });
+                    ui.add(egui::Slider::new(&mut a.bas, 0..=100).text("Başlangıç %"));
+                    ui.add(egui::Slider::new(&mut a.bit, 0..=100).text("Bitiş %"));
+                });
                 if ui.button("🎲 Yeniden Dağıt").clicked() {
                     a.tohum = a.tohum.wrapping_add(1);
                 }

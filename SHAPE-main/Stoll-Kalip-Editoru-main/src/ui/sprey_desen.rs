@@ -11,6 +11,13 @@ pub struct SpreyDesen {
     tex: Option<TextureHandle>,
     son: Vec<u64>,
     durum: String,
+    /// Aktif sprey rengi indeksi (0..3)
+    aktif_renk: usize,
+    /// Ön izlemede tıklayarak çizilen sprey pikselleri (boyut: w * h)
+    cizim: Vec<Option<[u8; 3]>>,
+    cizim_boyut: (usize, usize),
+    /// true: tıklanan renkle sprey çizer, false: çizilen spreyi siler
+    cizim_ekle: bool,
 }
 
 #[derive(Clone)]
@@ -45,10 +52,8 @@ impl Default for Ayar {
 impl Ayar {
     fn sayilar(&self) -> Vec<u32> {
         let rgb = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
-        let mut v = vec![rgb(self.zemin)];
+        let mut v = vec![rgb(self.zemin), rgb(self.kalip_disi)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
-        let dis = rgb(self.kalip_disi);
-        v.push(dis);
         v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
         v
     }
@@ -144,10 +149,16 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     z ^ (z >> 31)
 }
 
-fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
+fn uret(a: &Ayar, w: usize, h: usize, m: &[bool], cizim: &[Option<[u8; 3]>]) -> Vec<[u8; 3]> {
     (0..w * h)
         .map(|i| {
             let (x, y) = (i % w, i / w);
+            if !m[i] {
+                return a.kalip_disi;
+            }
+            if let Some(Some(c)) = cizim.get(i) {
+                return *c;
+            }
             let fx = x as f64 / (w.max(2) - 1) as f64;
             let fy = y as f64 / (h.max(2) - 1) as f64;
             // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
@@ -161,9 +172,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
                 (1.0 - gecis) * a.yogunluk as f64 / 100.0
             };
             let r = rastgele(x, y, a.tohum);
-            if !m[i] {
-                a.kalip_disi
-            } else if ((r % 10_000) as f64) < p * 10_000.0 {
+            if ((r % 10_000) as f64) < p * 10_000.0 {
                 a.renk[((r >> 32) % a.adet as u64) as usize]
             } else {
                 a.zemin
@@ -172,6 +181,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
+/// 24-bit BMP (BI_RGB, satırlar alttan üste, 4-byte hizalı).
 fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
     let stride = (w * 3 + 3) & !3;
     let size = 54 + stride * h;
@@ -184,7 +194,6 @@ fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
     for v in [0u32, (stride * h) as u32, 2835, 2835, 0, 0] {
         o.extend(v.to_le_bytes());
     }
-    // 24-bit BMP satırları alttan üste yazılır ve 4 bayta hizalanır.
     for row in px.chunks(w).rev() {
         for c in row {
             o.extend([c[2], c[1], c[0]]);
@@ -202,7 +211,7 @@ impl SpreyDesen {
         let id = egui::ViewportId::from_hash_of("sprey_desen");
         let builder = egui::ViewportBuilder::default()
             .with_title("Sprey Desen")
-            .with_inner_size([720.0, 560.0]);
+            .with_inner_size([760.0, 600.0]);
         ctx.show_viewport_immediate(id, builder, |vp, _| {
             egui::CentralPanel::default().show(vp, |ui| self.govde(ui, doc));
             if vp.input(|i| i.viewport().close_requested()) {
@@ -215,26 +224,89 @@ impl SpreyDesen {
         });
     }
 
+    fn sprey_ciz(&mut self, cx: usize, cy: usize, w: usize, h: usize, renk: [u8; 3], tohum: u32, yogunluk: u32) {
+        let yaricap = 4isize;
+        let p = (yogunluk.max(15) as f64) / 100.0;
+        for dy in -yaricap..=yaricap {
+            for dx in -yaricap..=yaricap {
+                let nx = cx as isize + dx;
+                let ny = cy as isize + dy;
+                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                    continue;
+                }
+                let dist2 = (dx * dx + dy * dy) as f32;
+                if dist2 > (yaricap * yaricap) as f32 {
+                    continue;
+                }
+                let idx = ny as usize * w + nx as usize;
+                let r = rastgele(nx as usize, ny as usize, tohum.wrapping_add(self.cizim.len() as u32));
+                let esik = (1.0 - dist2 / ((yaricap * yaricap) as f32 + 1.0)) * p;
+                if self.cizim_ekle {
+                    if ((r % 10_000) as f64) < esik * 10_000.0 || (dx == 0 && dy == 0) {
+                        self.cizim[idx] = Some(renk);
+                    }
+                } else {
+                    self.cizim[idx] = None;
+                }
+            }
+        }
+    }
+
     fn govde(&mut self, ui: &mut egui::Ui, doc: &FormDocument) {
         let mut a = self.ayar.clone().unwrap_or_else(Ayar::oku);
         let Some((w, h, m)) = maske(doc) else {
             ui.label("Ana kesimin şekli okunamadı. Önce bir kalıp açın.");
             return;
         };
+
+        if self.cizim_boyut != (w, h) || self.cizim.len() != w * h {
+            self.cizim = vec![None; w * h];
+            self.cizim_boyut = (w, h);
+        }
+        if self.aktif_renk >= a.adet as usize {
+            self.aktif_renk = 0;
+        }
+
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(230.0);
+                ui.set_width(250.0);
+
+                // Ayrı renk kutuları
                 ui.horizontal(|ui| {
                     ui.label("Zemin:");
                     ui.color_edit_button_srgb(&mut a.zemin);
                 });
-                ui.add(egui::Slider::new(&mut a.adet, 1..=3).text("Renk sayısı"));
                 ui.horizontal(|ui| {
-                    ui.label("Sprey:");
-                    for c in a.renk.iter_mut().take(a.adet as usize) {
-                        ui.color_edit_button_srgb(c);
+                    ui.label("Kalıp dışı:");
+                    ui.color_edit_button_srgb(&mut a.kalip_disi);
+                });
+
+                ui.add(egui::Slider::new(&mut a.adet, 1..=3).text("Renk sayısı"));
+
+                ui.label("Sprey renkleri (tıkla ve çiz):");
+                for (i, c) in a.renk.iter_mut().enumerate().take(a.adet as usize) {
+                    ui.horizontal(|ui| {
+                        let secili = self.aktif_renk == i && self.cizim_ekle;
+                        if ui.selectable_label(secili, format!("Renk {}", i + 1)).clicked() {
+                            self.aktif_renk = i;
+                            self.cizim_ekle = true;
+                        }
+                        if ui.color_edit_button_srgb(c).changed() {
+                            self.aktif_renk = i;
+                            self.cizim_ekle = true;
+                        }
+                    });
+                }
+
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(!self.cizim_ekle, "Silgi").clicked() {
+                        self.cizim_ekle = false;
+                    }
+                    if ui.button("Çizimi Temizle").clicked() {
+                        self.cizim.fill(None);
                     }
                 });
+
                 ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
                 let adlar = [
                     "Alttan üste",
@@ -252,18 +324,20 @@ impl SpreyDesen {
                     });
                 ui.add(egui::Slider::new(&mut a.bas, 0..=100).text("Başlangıç %"));
                 ui.add(egui::Slider::new(&mut a.bit, 0..=100).text("Bitiş %"));
+
                 if ui.button("🎲 Yeniden Dağıt").clicked() {
                     a.tohum = a.tohum.wrapping_add(1);
                 }
-                if ui.button("💾 BMP Kaydet").clicked() {
+                if ui.button("💾 24-Bit BMP Kaydet").clicked() {
                     if let Some(p) = rfd::FileDialog::new()
                         .add_filter("BMP", &["bmp"])
                         .set_file_name("sprey.bmp")
                         .save_file()
                     {
                         a.yaz();
-                        self.durum = match std::fs::write(&p, bmp(w, h, &uret(&a, w, h, &m))) {
-                            Ok(()) => format!("Kaydedildi: {}", p.display()),
+                        let px = uret(&a, w, h, &m, &self.cizim);
+                        self.durum = match std::fs::write(&p, bmp(w, h, &px)) {
+                            Ok(()) => format!("Kaydedildi (24-bit BMP): {}", p.display()),
                             Err(e) => format!("Kaydedilemedi: {e}"),
                         };
                     }
@@ -271,15 +345,26 @@ impl SpreyDesen {
                 ui.label(format!("{w} iğne x {h} sıra"));
                 ui.label(&self.durum);
             });
-            // Ön izleme yalnızca ayar ya da kalıp değişince yeniden üretilir
+
+            let cizim_hash: u64 = self.cizim.iter().enumerate().fold(0u64, |s, (i, opt)| {
+                match opt {
+                    Some(c) => s
+                        .wrapping_mul(1_099_511_628_211)
+                        ^ (i as u64)
+                        ^ u64::from_le_bytes([c[0], c[1], c[2], 1, 0, 0, 0, 0]),
+                    None => s.wrapping_mul(1_099_511_628_211) ^ 2,
+                }
+            });
+
+            // Ön izleme yalnızca ayar, çizim veya kalıp değişince yeniden üretilir
             let mut anahtar: Vec<u64> = a.sayilar().into_iter().map(u64::from).collect();
-            anahtar.extend([w as u64, h as u64]);
+            anahtar.extend([w as u64, h as u64, cizim_hash]);
             anahtar.push(
                 m.iter()
                     .fold(0u64, |s, &b| s.wrapping_mul(1_099_511_628_211) ^ b as u64 ^ 1),
             );
             if anahtar != self.son || self.tex.is_none() {
-                let px = uret(&a, w, h, &m);
+                let px = uret(&a, w, h, &m, &self.cizim);
                 let pixels = px
                     .chunks(w)
                     .rev()
@@ -290,14 +375,35 @@ impl SpreyDesen {
                 self.tex = Some(ui.ctx().load_texture("sprey", img, TextureOptions::NEAREST));
                 self.son = anahtar;
             }
+
             if let Some(t) = &self.tex {
                 // İlmek ölçüsüne göre gerçek en/boy oranı
                 let sx = stitches_to_mm(1000, &doc.header);
                 let sy = rows_to_mm(1000, &doc.header);
                 let boyut = egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32);
                 let alan = ui.available_size();
-                let k = (alan.x / boyut.x).min(alan.y / boyut.y);
-                ui.image((t.id(), boyut * k));
+                let k = (alan.x / boyut.x).min(alan.y / boyut.y).max(0.01);
+                let goster_boyut = boyut * k;
+
+                let (rect, resp) = ui.allocate_exact_size(goster_boyut, egui::Sense::click_and_drag());
+                ui.painter().image(
+                    t.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+
+                if (resp.clicked() || resp.dragged())
+                    && let Some(pos) = resp.interact_pointer_pos()
+                {
+                    let u = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.9999);
+                    // Texture üstten alta yüklendiği için y eksenini maske (0=alt) koordinatına çevir
+                    let v = 1.0 - ((pos.y - rect.top()) / rect.height()).clamp(0.0, 0.9999);
+                    let cx = (u * w as f32) as usize;
+                    let cy = (v * h as f32) as usize;
+                    let renk = a.renk[self.aktif_renk.min(a.adet as usize - 1)];
+                    self.sprey_ciz(cx, cy, w, h, renk, a.tohum, a.yogunluk);
+                }
             }
         });
         self.ayar = Some(a);

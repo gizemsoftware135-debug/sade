@@ -16,6 +16,7 @@ pub struct SpreyDesen {
 #[derive(Clone)]
 struct Ayar {
     zemin: [u8; 3],
+    kalip_disi: [u8; 3],
     renk: [[u8; 3]; 3],
     adet: u32,
     yogunluk: u32,
@@ -29,6 +30,7 @@ impl Default for Ayar {
     fn default() -> Self {
         Self {
             zemin: [255, 255, 255],
+            kalip_disi: [220, 220, 220],
             renk: [[200, 30, 30], [30, 80, 200], [20, 140, 70]],
             adet: 1,
             yogunluk: 80,
@@ -45,6 +47,8 @@ impl Ayar {
         let rgb = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
         let mut v = vec![rgb(self.zemin)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
+        let dis = rgb(self.kalip_disi);
+        v.push(dis);
         v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
         v
     }
@@ -54,7 +58,7 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        if v.len() != 10 {
+        if v.len() != 11 {
             return Self::default();
         }
         let rgb = |n: u32| {
@@ -63,13 +67,14 @@ impl Ayar {
         };
         Self {
             zemin: rgb(v[0]),
-            renk: [rgb(v[1]), rgb(v[2]), rgb(v[3])],
-            adet: v[4].clamp(1, 3),
-            yogunluk: v[5].min(100),
-            yon: v[6].min(4),
-            bas: v[7].min(100),
-            bit: v[8].min(100),
-            tohum: v[9],
+            kalip_disi: rgb(v[1]),
+            renk: [rgb(v[2]), rgb(v[3]), rgb(v[4])],
+            adet: v[5].clamp(1, 3),
+            yogunluk: v[6].min(100),
+            yon: v[7].min(4),
+            bas: v[8].min(100),
+            bit: v[9].min(100),
+            tohum: v[10],
         }
     }
 
@@ -156,7 +161,9 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
                 (1.0 - gecis) * a.yogunluk as f64 / 100.0
             };
             let r = rastgele(x, y, a.tohum);
-            if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
+            if !m[i] {
+                a.kalip_disi
+            } else if ((r % 10_000) as f64) < p * 10_000.0 {
                 a.renk[((r >> 32) % a.adet as u64) as usize]
             } else {
                 a.zemin

@@ -140,47 +140,30 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
 }
 
 fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
-    let mut out = vec![a.zemin; w * h];
-    let yog = a.yogunluk as f64 / 100.0;
-    let katman = (yog.ceil() as usize).max(1);
-
-    for i in 0..w * h {
-        if !m[i] {
-            continue;
-        }
-        let (x, y) = (i % w, i / w);
-        let fx = x as f64 / (w.max(2) - 1) as f64;
-        let fy = y as f64 / (h.max(2) - 1) as f64;
-        // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
-        // 0-3: dört yönlü geçiş, 4: bütün alana eşit sprey.
-        let p = if a.yon == 4 {
-            yog
-        } else {
-            let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
-            let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
-            let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
-            (1.0 - gecis) * yog
-        };
-
-        let r = rastgele(x, y, a.tohum);
-        if ((r % 10_000) as f64) < p.min(1.0) * 10_000.0 {
-            out[i] = a.renk[((r >> 32) % a.adet as u64) as usize];
-        }
-
-        // 100% üzeri yoğunlukta komşu ilmeklere taşma/ikinci geçiş
-        if katman > 1 && p > 1.0 {
-            let tasma = (p - 1.0).min(1.0);
-            let r2 = rastgele(x.wrapping_add(17), y.wrapping_add(31), a.tohum.wrapping_add(99));
-            if ((r2 % 10_000) as f64) < tasma * 10_000.0 {
-                let nx = (x + 1).min(w - 1);
-                let ni = y * w + nx;
-                if m[ni] {
-                    out[ni] = a.renk[((r2 >> 32) % a.adet as u64) as usize];
-                }
+    let yog = a.yogunluk as f64 / 200.0;
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            let fx = x as f64 / (w.max(2) - 1) as f64;
+            let fy = y as f64 / (h.max(2) - 1) as f64;
+            // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
+            // 0-3: dört yönlü geçiş, 4: bütün alana eşit sprey.
+            let p = if a.yon == 4 {
+                yog
+            } else {
+                let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
+                let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
+                let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
+                (1.0 - gecis) * yog
+            };
+            let r = rastgele(x, y, a.tohum);
+            if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
+                a.renk[((r >> 32) % a.adet as u64) as usize]
+            } else {
+                a.zemin
             }
-        }
-    }
-    out
+        })
+        .collect()
 }
 
 fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
@@ -246,7 +229,7 @@ impl SpreyDesen {
                         ui.color_edit_button_srgb(c);
                     }
                 });
-                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=200).text("Yoğunluk %"));
+                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=200).text("Yoğunluk"));
                 let adlar = [
                     "Alttan üste",
                     "Üstten alta",

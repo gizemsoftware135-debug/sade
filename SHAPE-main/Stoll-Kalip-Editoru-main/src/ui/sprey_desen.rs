@@ -11,15 +11,11 @@ pub struct SpreyDesen {
     tex: Option<TextureHandle>,
     son: Vec<u64>,
     durum: String,
-    aktif_renk: usize,
-    el_cizimi: Vec<Option<[u8; 3]>>,
-    el_boyut: (usize, usize),
 }
 
 #[derive(Clone)]
 struct Ayar {
     zemin: [u8; 3],
-    kalip_disi: [u8; 3],
     renk: [[u8; 3]; 3],
     adet: u32,
     yogunluk: u32,
@@ -33,7 +29,6 @@ impl Default for Ayar {
     fn default() -> Self {
         Self {
             zemin: [255, 255, 255],
-            kalip_disi: [220, 220, 220],
             renk: [[200, 30, 30], [30, 80, 200], [20, 140, 70]],
             adet: 1,
             yogunluk: 80,
@@ -50,8 +45,6 @@ impl Ayar {
         let rgb = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
         let mut v = vec![rgb(self.zemin)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
-        let dis = rgb(self.kalip_disi);
-        v.push(dis);
         v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
         v
     }
@@ -61,7 +54,7 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        if v.len() != 11 {
+        if v.len() != 10 {
             return Self::default();
         }
         let rgb = |n: u32| {
@@ -70,14 +63,13 @@ impl Ayar {
         };
         Self {
             zemin: rgb(v[0]),
-            kalip_disi: rgb(v[1]),
-            renk: [rgb(v[2]), rgb(v[3]), rgb(v[4])],
-            adet: v[5].clamp(1, 3),
-            yogunluk: v[6].min(100),
-            yon: v[7].min(4),
-            bas: v[8].min(100),
-            bit: v[9].min(100),
-            tohum: v[10],
+            renk: [rgb(v[1]), rgb(v[2]), rgb(v[3])],
+            adet: v[4].clamp(1, 3),
+            yogunluk: v[5].min(100),
+            yon: v[6].min(4),
+            bas: v[7].min(100),
+            bit: v[8].min(100),
+            tohum: v[9],
         }
     }
 
@@ -164,9 +156,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
                 (1.0 - gecis) * a.yogunluk as f64 / 100.0
             };
             let r = rastgele(x, y, a.tohum);
-            if !m[i] {
-                a.kalip_disi
-            } else if ((r % 10_000) as f64) < p * 10_000.0 {
+            if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
                 a.renk[((r >> 32) % a.adet as u64) as usize]
             } else {
                 a.zemin
@@ -224,40 +214,20 @@ impl SpreyDesen {
             ui.label("Ana kesimin şekli okunamadı. Önce bir kalıp açın.");
             return;
         };
-        if self.el_boyut != (w, h) || self.el_cizimi.len() != w * h {
-            self.el_cizimi = vec![None; w * h];
-            self.el_boyut = (w, h);
-        }
-        if self.aktif_renk >= a.adet as usize {
-            self.aktif_renk = 0;
-        }
-
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(240.0);
+                ui.set_width(230.0);
                 ui.horizontal(|ui| {
                     ui.label("Zemin:");
                     ui.color_edit_button_srgb(&mut a.zemin);
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Kalıp dışı:");
-                    ui.color_edit_button_srgb(&mut a.kalip_disi);
-                });
                 ui.add(egui::Slider::new(&mut a.adet, 1..=3).text("Renk sayısı"));
-                for (i, c) in a.renk.iter_mut().enumerate().take(a.adet as usize) {
-                    ui.horizontal(|ui| {
-                        let secili = self.aktif_renk == i;
-                        if ui.selectable_label(secili, format!("Sprey {}:", i + 1)).clicked() {
-                            self.aktif_renk = i;
-                        }
-                        if ui.color_edit_button_srgb(c).changed() {
-                            self.aktif_renk = i;
-                        }
-                    });
-                }
-                if ui.button("Çizimi Temizle").clicked() {
-                    self.el_cizimi.fill(None);
-                }
+                ui.horizontal(|ui| {
+                    ui.label("Sprey:");
+                    for c in a.renk.iter_mut().take(a.adet as usize) {
+                        ui.color_edit_button_srgb(c);
+                    }
+                });
                 ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
                 let adlar = [
                     "Alttan üste",
@@ -285,15 +255,7 @@ impl SpreyDesen {
                         .save_file()
                     {
                         a.yaz();
-                        let mut px = uret(&a, w, h, &m);
-                        for (i, opt) in self.el_cizimi.iter().enumerate() {
-                            if let Some(c) = opt {
-                                if m[i] {
-                                    px[i] = *c;
-                                }
-                            }
-                        }
-                        self.durum = match std::fs::write(&p, bmp(w, h, &px)) {
+                        self.durum = match std::fs::write(&p, bmp(w, h, &uret(&a, w, h, &m))) {
                             Ok(()) => format!("Kaydedildi: {}", p.display()),
                             Err(e) => format!("Kaydedilemedi: {e}"),
                         };
@@ -302,31 +264,15 @@ impl SpreyDesen {
                 ui.label(format!("{w} iğne x {h} sıra"));
                 ui.label(&self.durum);
             });
-
-            let el_hash: u64 = self.el_cizimi.iter().enumerate().fold(0u64, |s, (i, opt)| match opt {
-                Some(c) => s
-                    .wrapping_mul(1_099_511_628_211)
-                    ^ (i as u64)
-                    ^ u64::from_le_bytes([c[0], c[1], c[2], 1, 0, 0, 0, 0]),
-                None => s.wrapping_mul(1_099_511_628_211) ^ 2,
-            });
-
-            // Ön izleme yalnızca ayar, el çizimi ya da kalıp değişince yeniden üretilir
+            // Ön izleme yalnızca ayar ya da kalıp değişince yeniden üretilir
             let mut anahtar: Vec<u64> = a.sayilar().into_iter().map(u64::from).collect();
-            anahtar.extend([w as u64, h as u64, el_hash]);
+            anahtar.extend([w as u64, h as u64]);
             anahtar.push(
                 m.iter()
                     .fold(0u64, |s, &b| s.wrapping_mul(1_099_511_628_211) ^ b as u64 ^ 1),
             );
             if anahtar != self.son || self.tex.is_none() {
-                let mut px = uret(&a, w, h, &m);
-                for (i, opt) in self.el_cizimi.iter().enumerate() {
-                    if let Some(c) = opt {
-                        if m[i] {
-                            px[i] = *c;
-                        }
-                    }
-                }
+                let px = uret(&a, w, h, &m);
                 let pixels = px
                     .chunks(w)
                     .rev()
@@ -343,54 +289,8 @@ impl SpreyDesen {
                 let sy = rows_to_mm(1000, &doc.header);
                 let boyut = egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32);
                 let alan = ui.available_size();
-                let k = (alan.x / boyut.x).min(alan.y / boyut.y).max(0.01);
-                let goster_boyut = boyut * k;
-
-                let (rect, resp) = ui.allocate_exact_size(goster_boyut, egui::Sense::click_and_drag());
-                ui.painter().image(
-                    t.id(),
-                    rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-                if resp.clicked() || resp.dragged() {
-                    if let Some(pos) = resp.interact_pointer_pos() {
-                        let u = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.9999);
-                        let v = 1.0 - ((pos.y - rect.top()) / rect.height()).clamp(0.0, 0.9999);
-                        let cx = (u * w as f32) as usize;
-                        let cy = (v * h as f32) as usize;
-                        let renk = a.renk[self.aktif_renk.min(a.adet as usize - 1)];
-                        let p = (a.yogunluk.max(25) as f64) / 100.0;
-                        let r_max = 4isize;
-                        let r_max2 = (r_max * r_max) as f64;
-                        for dy in -r_max..=r_max {
-                            for dx in -r_max..=r_max {
-                                let nx = cx as isize + dx;
-                                let ny = cy as isize + dy;
-                                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                                    continue;
-                                }
-                                let idx = ny as usize * w + nx as usize;
-                                if !m[idx] {
-                                    continue;
-                                }
-                                let d2 = (dx * dx + dy * dy) as f64;
-                                if d2 > r_max2 {
-                                    continue;
-                                }
-                                let r = rastgele(
-                                    nx as usize,
-                                    ny as usize,
-                                    a.tohum.wrapping_add((cx as u32) ^ (cy as u32 * 131)),
-                                );
-                                let esik = (1.0 - d2 / (r_max2 + 1.0)) * p;
-                                if ((r % 10_000) as f64) < esik * 10_000.0 || (dx == 0 && dy == 0) {
-                                    self.el_cizimi[idx] = Some(renk);
-                                }
-                            }
-                        }
-                    }
-                }
+                let k = (alan.x / boyut.x).min(alan.y / boyut.y);
+                ui.image((t.id(), boyut * k));
             }
         });
         self.ayar = Some(a);

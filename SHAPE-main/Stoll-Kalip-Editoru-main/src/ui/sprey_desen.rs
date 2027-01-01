@@ -224,9 +224,19 @@ impl SpreyDesen {
         });
     }
 
-    fn sprey_ciz(&mut self, cx: usize, cy: usize, w: usize, h: usize, renk: [u8; 3], tohum: u32, yogunluk: u32) {
+    fn sprey_ciz(
+        &mut self,
+        cx: usize,
+        cy: usize,
+        w: usize,
+        h: usize,
+        renk: [u8; 3],
+        tohum: u32,
+        yogunluk: u32,
+    ) {
         let yaricap = 4isize;
         let p = (yogunluk.max(15) as f64) / 100.0;
+        let cap2 = (yaricap * yaricap) as f64;
         for dy in -yaricap..=yaricap {
             for dx in -yaricap..=yaricap {
                 let nx = cx as isize + dx;
@@ -234,13 +244,17 @@ impl SpreyDesen {
                 if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
                     continue;
                 }
-                let dist2 = (dx * dx + dy * dy) as f32;
-                if dist2 > (yaricap * yaricap) as f32 {
+                let dist2 = (dx * dx + dy * dy) as f64;
+                if dist2 > cap2 {
                     continue;
                 }
                 let idx = ny as usize * w + nx as usize;
-                let r = rastgele(nx as usize, ny as usize, tohum.wrapping_add(self.cizim.len() as u32));
-                let esik = (1.0 - dist2 / ((yaricap * yaricap) as f32 + 1.0)) * p;
+                let r = rastgele(
+                    nx as usize,
+                    ny as usize,
+                    tohum.wrapping_add(self.cizim.len() as u32),
+                );
+                let esik = (1.0 - dist2 / (cap2 + 1.0)) * p;
                 if self.cizim_ekle {
                     if ((r % 10_000) as f64) < esik * 10_000.0 || (dx == 0 && dy == 0) {
                         self.cizim[idx] = Some(renk);
@@ -393,16 +407,16 @@ impl SpreyDesen {
                     Color32::WHITE,
                 );
 
-                if (resp.clicked() || resp.dragged())
-                    && let Some(pos) = resp.interact_pointer_pos()
-                {
-                    let u = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.9999);
-                    // Texture üstten alta yüklendiği için y eksenini maske (0=alt) koordinatına çevir
-                    let v = 1.0 - ((pos.y - rect.top()) / rect.height()).clamp(0.0, 0.9999);
-                    let cx = (u * w as f32) as usize;
-                    let cy = (v * h as f32) as usize;
-                    let renk = a.renk[self.aktif_renk.min(a.adet as usize - 1)];
-                    self.sprey_ciz(cx, cy, w, h, renk, a.tohum, a.yogunluk);
+                if resp.clicked() || resp.dragged() {
+                    if let Some(pos) = resp.interact_pointer_pos() {
+                        let u = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.9999);
+                        // Texture üstten alta yüklendiği için y eksenini maske (0=alt) koordinatına çevir
+                        let v = 1.0 - ((pos.y - rect.top()) / rect.height()).clamp(0.0, 0.9999);
+                        let cx = (u * w as f32) as usize;
+                        let cy = (v * h as f32) as usize;
+                        let renk = a.renk[self.aktif_renk.min(a.adet as usize - 1)];
+                        self.sprey_ciz(cx, cy, w, h, renk, a.tohum, a.yogunluk);
+                    }
                 }
             }
         });

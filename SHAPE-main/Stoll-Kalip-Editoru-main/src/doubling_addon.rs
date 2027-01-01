@@ -29,7 +29,8 @@ const CAVE_RVA: u32 = 0x0012_1000;
 const CAVE_VA: u32 = IMAGE_BASE + CAVE_RVA;
 const CAVE_RAW_OFF: usize = 0x0011_b200;
 const CAVE_TOTAL_LEN: usize = 0x2000; // 8192 bytes in dedicated `.klpd` section, 0 relocs
-const MARKER_BYTES: &[u8; 8] = b"KLPD30\0\0";
+const MARKER_BYTES: &[u8; 8] = b"KLPD31\0\0";
+const MARKER_BYTES_V30: &[u8; 8] = b"KLPD30\0\0";
 const MARKER_BYTES_V29: &[u8; 8] = b"KLPD29\0\0";
 const MARKER_BYTES_V28: &[u8; 8] = b"KLPD28\0\0";
 const MARKER_BYTES_V27: &[u8; 8] = b"KLPD27\0\0";
@@ -245,6 +246,7 @@ fn file_has_any_klpd_marker(path: &Path) -> bool {
     matches!(
         read_marker_at_tail(path).as_ref(),
         Some(MARKER_BYTES)
+            | Some(MARKER_BYTES_V30)
             | Some(MARKER_BYTES_V29)
             | Some(MARKER_BYTES_V28)
             | Some(MARKER_BYTES_V27)
@@ -1145,7 +1147,7 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     a.emit(&[0x89, 0xd8, 0x8a, 0x55, 0x00]); // mov eax, ebx; mov dl, [ebp+0]
     a.call_abs(va_fetch_margins);
     a.emit(&[0x89, 0xc1, 0x25, 0xff, 0x7f, 0x00, 0x00]); // eax = left (0..32767)
-    a.emit(&[0xc1, 0xe9, 0x10, 0x81, 0xe1, 0xff, 0x7f, 0x00, 0x00]); // ecx = right (0..32767)
+    a.emit(&[0xc1, 0xe9, 0x10, 0x81, 0xe1, 0xff, 0x3f, 0x00, 0x00]); // ecx = right (bit 30 = ters dabling)
     a.emit(&[0x89, 0xc2, 0x09, 0xca]); // edx = left | right
     a.emit(&[0x85, 0xd2]);
     let jsp_hcm_z = a.jmp_placeholder(&[0x0f, 0x84]);
@@ -2166,11 +2168,18 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
         a.emit(&[0xc6, 0x41, 0x1e, 0x00]); // mov byte ptr [ecx + 0x1e], 0
         let va_call = a.cur_va();
         a.patch_rel(j_call, va_call);
+        // Ters dabling: raking değeri (FairIsleDataType[+0x08]) yalnızca Add çağrısı
+        // boyunca ters işaretli verilir. esi çağrıda korunur.
+        a.emit(&[0x89, 0xc6]); // mov esi, eax
+        a.emit(&[0x81, 0xe6, 0x00, 0x00, 0x00, 0x40]); // and esi, 0x40000000
+        a.emit(&[0x74, 0x03, 0xf7, 0x59, 0x08]); // jz +3; neg dword ptr [ecx + 8]
         // Call original FairIsle::Add(orig_mdv_row, &data).
         a.emit(&[0xff, 0x74, 0x24, 0x1c]); // push [esp + 28] (&data)
         a.emit(&[0xff, 0x74, 0x24, 0x1c]); // push [esp + 28] (orig_mdv_row, shifted by +4)
         a.emit(&[0x8b, 0x8d]); a.emit_i32(-0x60b4); // mov ecx, [ebp - 0x60b4]
         a.emit(&[0xff, 0x93]); a.emit_u32(IAT_FAIRISLE_ADD - IMAGE_BASE); // callee cleans 8 bytes
+        a.emit(&[0x85, 0xf6, 0x74, 0x07]); // test esi, esi; jz +7
+        a.emit(&[0x8b, 0x4c, 0x24, 0x1c, 0xf7, 0x59, 0x08]); // işareti geri al
         a.emit(&[0x5f, 0x5e, 0x5b, 0x5a, 0x59, 0x58]); // pop edi, esi, ebx, edx, ecx, eax
         a.emit(&[0x83, 0xc4, 0x08]); // add esp, 8 (discard original Add args)
         a.jmp_abs(cont_va);

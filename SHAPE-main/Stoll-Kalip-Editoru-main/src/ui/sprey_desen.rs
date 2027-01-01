@@ -1,4 +1,4 @@
-//! Kalıp şekline göre renkli sprey (dağınık nokta) deseni ve BMP çıktısı.
+//! Kalıp şekline göre renkli sprey (dağınık nokta) deseni ve 24-bit BMP çıktısı.
 //! 1 piksel = 1 ilmek. Kalıp dosyasını ve M1plus'ı değiştirmez.
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions, ViewportCommand};
 use stoll_kalip_editoru::math::{evaluate_document_geometry, rows_to_mm, stitches_to_mm};
@@ -13,48 +13,13 @@ pub struct SpreyDesen {
     durum: String,
 }
 
-struct HazirPalet {
-    ad: &'static str,
-    zemin: [u8; 3],
-    renk: [[u8; 3]; 3],
-}
-
-const PALETLER: &[HazirPalet] = &[
-    HazirPalet {
-        ad: "Klasik",
-        zemin: [255, 255, 255],
-        renk: [[200, 30, 30], [30, 80, 200], [20, 140, 70]],
-    },
-    HazirPalet {
-        ad: "Kış",
-        zemin: [240, 244, 248],
-        renk: [[24, 58, 115], [92, 148, 196], [190, 215, 235]],
-    },
-    HazirPalet {
-        ad: "Sonbahar",
-        zemin: [247, 240, 228],
-        renk: [[168, 62, 34], [212, 134, 38], [86, 98, 52]],
-    },
-    HazirPalet {
-        ad: "Okyanus",
-        zemin: [236, 246, 248],
-        renk: [[12, 92, 120], [34, 152, 168], [235, 168, 72]],
-    },
-    HazirPalet {
-        ad: "Pastel",
-        zemin: [252, 249, 252],
-        renk: [[224, 140, 156], [148, 178, 224], [162, 208, 178]],
-    },
-    HazirPalet {
-        ad: "Canlı",
-        zemin: [255, 255, 255],
-        renk: [[235, 38, 92], [250, 185, 20], [42, 165, 225]],
-    },
-    HazirPalet {
-        ad: "Monokrom",
-        zemin: [245, 245, 245],
-        renk: [[35, 35, 35], [105, 105, 105], [175, 175, 175]],
-    },
+const RENK_PALETI: &[(&str, [u8; 3])] = &[
+    ("Siyah", [0, 0, 0]),
+    ("Beyaz", [255, 255, 255]),
+    ("Kırmızı", [220, 20, 20]),
+    ("Sarı", [245, 215, 0]),
+    ("Yeşil", [20, 160, 60]),
+    ("Mavi", [20, 80, 220]),
 ];
 
 #[derive(Clone)]
@@ -62,7 +27,7 @@ struct Ayar {
     zemin: [u8; 3],
     renk: [[u8; 3]; 3],
     adet: u32,
-    mod_tipi: u32, // 0: Gradyanlı, 1: Normal (sabit yoğunluk)
+    normal: bool,
     yogunluk: u32,
     yon: u32,
     bas: u32,
@@ -72,12 +37,11 @@ struct Ayar {
 
 impl Default for Ayar {
     fn default() -> Self {
-        let p = &PALETLER[0];
         Self {
-            zemin: p.zemin,
-            renk: p.renk,
+            zemin: [255, 255, 255],
+            renk: [[220, 20, 20], [20, 80, 220], [20, 160, 60]],
             adet: 1,
-            mod_tipi: 0,
+            normal: false,
             yogunluk: 80,
             yon: 0,
             bas: 0,
@@ -88,33 +52,11 @@ impl Default for Ayar {
 }
 
 impl Ayar {
-    fn palet_uygula(&mut self, i: usize) {
-        if let Some(p) = PALETLER.get(i) {
-            self.zemin = p.zemin;
-            self.renk = p.renk;
-        }
-    }
-
-    fn eslesen_palet(&self) -> Option<&'static str> {
-        PALETLER
-            .iter()
-            .find(|p| p.zemin == self.zemin && p.renk == self.renk)
-            .map(|p| p.ad)
-    }
-
     fn sayilar(&self) -> Vec<u32> {
         let rgb = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
         let mut v = vec![rgb(self.zemin)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
-        v.extend([
-            self.adet,
-            self.mod_tipi,
-            self.yogunluk,
-            self.yon,
-            self.bas,
-            self.bit,
-            self.tohum,
-        ]);
+        v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
         v
     }
 
@@ -123,23 +65,24 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        if v.len() != 11 {
+        if v.len() != 10 && v.len() != 11 {
             return Self::default();
         }
         let rgb = |n: u32| {
             let b = n.to_be_bytes();
             [b[1], b[2], b[3]]
         };
+        let normal = if v.len() == 11 { v[10] != 0 } else { false };
         Self {
             zemin: rgb(v[0]),
             renk: [rgb(v[1]), rgb(v[2]), rgb(v[3])],
             adet: v[4].clamp(1, 3),
-            mod_tipi: v[5].min(1),
-            yogunluk: v[6].min(100),
-            yon: v[7].min(3),
-            bas: v[8].min(100),
-            bit: v[9].min(100),
-            tohum: v[10],
+            normal,
+            yogunluk: v[5].min(100),
+            yon: v[6].min(3),
+            bas: v[7].min(100),
+            bit: v[8].min(100),
+            tohum: v[9],
         }
     }
 
@@ -148,7 +91,8 @@ impl Ayar {
             if let Some(d) = p.parent() {
                 let _ = std::fs::create_dir_all(d);
             }
-            let t: Vec<String> = self.sayilar().iter().map(u32::to_string).collect();
+            let mut t: Vec<String> = self.sayilar().iter().map(u32::to_string).collect();
+            t.push((self.normal as u32).to_string());
             let _ = std::fs::write(p, t.join(" "));
         }
     }
@@ -213,9 +157,8 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
     (0..w * h)
         .map(|i| {
             let (x, y) = (i % w, i / w);
-            let yogunluk = a.yogunluk as f64 / 100.0;
-            let p = if a.mod_tipi == 1 {
-                yogunluk
+            let p = if a.normal {
+                a.yogunluk as f64 / 100.0
             } else {
                 let fx = x as f64 / (w.max(2) - 1) as f64;
                 let fy = y as f64 / (h.max(2) - 1) as f64;
@@ -223,7 +166,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
                 let t = [fy, 1.0 - fy, fx, 1.0 - fx][a.yon as usize];
                 let (b, s) = (a.bas as f64 / 100.0, a.bit as f64 / 100.0);
                 let gecis = ((t - b) / (s - b).max(0.01)).clamp(0.0, 1.0);
-                (1.0 - gecis) * yogunluk
+                (1.0 - gecis) * a.yogunluk as f64 / 100.0
             };
             let r = rastgele(x, y, a.tohum);
             if m[i] && ((r % 10_000) as f64) < p * 10_000.0 {
@@ -235,7 +178,8 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
-fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
+/// 24-bit sıkıştırmasız BMP (BGR, 4-bayt satır hizalamalı).
+fn bmp_24bit(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
     let stride = (w * 3 + 3) & !3;
     let size = 54 + stride * h;
     let mut o = b"BM".to_vec();
@@ -243,7 +187,7 @@ fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
         o.extend(v.to_le_bytes());
     }
     o.extend(1u16.to_le_bytes());
-    o.extend(24u16.to_le_bytes());
+    o.extend(24u16.to_le_bytes()); // 24 bit / piksel
     for v in [0u32, (stride * h) as u32, 2835, 2835, 0, 0] {
         o.extend(v.to_le_bytes());
     }
@@ -254,6 +198,31 @@ fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
         o.resize(o.len() + stride - w * 3, 0);
     }
     o
+}
+
+fn renk_secici(ui: &mut egui::Ui, id: &str, renk: &mut [u8; 3]) {
+    let ad = RENK_PALETI
+        .iter()
+        .find(|(_, rgb)| rgb == renk)
+        .map(|(ad, _)| *ad)
+        .unwrap_or("Özel");
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(ad)
+        .width(82.0)
+        .show_ui(ui, |ui| {
+            for (ad, rgb) in RENK_PALETI {
+                let mut r = ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+                    ui.selectable_label(*renk == *rgb, *ad)
+                });
+                if r.inner.clicked() {
+                    *renk = *rgb;
+                    r.mark_changed();
+                }
+            }
+        });
+    ui.color_edit_button_srgb(renk);
 }
 
 impl SpreyDesen {
@@ -285,40 +254,21 @@ impl SpreyDesen {
         };
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(230.0);
-                let aktif_palet = a.eslesen_palet().unwrap_or("Özel");
-                egui::ComboBox::from_label("Palet")
-                    .selected_text(aktif_palet)
-                    .show_ui(ui, |ui| {
-                        for (i, p) in PALETLER.iter().enumerate() {
-                            let secili = aktif_palet == p.ad;
-                            if ui.selectable_label(secili, p.ad).clicked() {
-                                a.palet_uygula(i);
-                            }
-                        }
-                    });
+                ui.set_width(240.0);
                 ui.horizontal(|ui| {
                     ui.label("Zemin:");
-                    ui.color_edit_button_srgb(&mut a.zemin);
+                    renk_secici(ui, "zemin_palet", &mut a.zemin);
                 });
                 ui.add(egui::Slider::new(&mut a.adet, 1..=3).text("Renk sayısı"));
-                ui.horizontal(|ui| {
-                    ui.label("Sprey:");
-                    for c in a.renk.iter_mut().take(a.adet as usize) {
-                        ui.color_edit_button_srgb(c);
-                    }
-                });
-                let mod_adlari = ["Gradyanlı", "Normal"];
-                egui::ComboBox::from_label("Mod")
-                    .selected_text(mod_adlari[a.mod_tipi as usize])
-                    .show_ui(ui, |ui| {
-                        for (i, ad) in mod_adlari.iter().enumerate() {
-                            ui.selectable_value(&mut a.mod_tipi, i as u32, *ad);
-                        }
+                for (i, c) in a.renk.iter_mut().enumerate().take(a.adet as usize) {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Sprey {}:", i + 1));
+                        renk_secici(ui, &format!("sprey_palet_{i}"), c);
                     });
+                }
+                ui.checkbox(&mut a.normal, "Normal sprey");
                 ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
-                let gradyan_aktif = a.mod_tipi == 0;
-                ui.add_enabled_ui(gradyan_aktif, |ui| {
+                ui.add_enabled_ui(!a.normal, |ui| {
                     let adlar = ["Alttan üste", "Üstten alta", "Soldan sağa", "Sağdan sola"];
                     egui::ComboBox::from_label("Yön")
                         .selected_text(adlar[a.yon as usize])
@@ -335,13 +285,13 @@ impl SpreyDesen {
                 }
                 if ui.button("💾 BMP Kaydet").clicked() {
                     if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("BMP", &["bmp"])
+                        .add_filter("24-bit BMP", &["bmp"])
                         .set_file_name("sprey.bmp")
                         .save_file()
                     {
                         a.yaz();
-                        self.durum = match std::fs::write(&p, bmp(w, h, &uret(&a, w, h, &m))) {
-                            Ok(()) => format!("Kaydedildi: {}", p.display()),
+                        self.durum = match std::fs::write(&p, bmp_24bit(w, h, &uret(&a, w, h, &m))) {
+                            Ok(()) => format!("Kaydedildi (24-bit BMP): {}", p.display()),
                             Err(e) => format!("Kaydedilemedi: {e}"),
                         };
                     }
@@ -351,6 +301,7 @@ impl SpreyDesen {
             });
             // Ön izleme yalnızca ayar ya da kalıp değişince yeniden üretilir
             let mut anahtar: Vec<u64> = a.sayilar().into_iter().map(u64::from).collect();
+            anahtar.push(a.normal as u64);
             anahtar.extend([w as u64, h as u64]);
             anahtar.push(
                 m.iter()

@@ -291,6 +291,7 @@ pub struct KalipEditorApp {
     pub neckline_props_dlg: NecklinePropsDialogState,
     pub ref_line_select_dlg: RefLineSelectDialogState,
     pub curve_editor_dlg: CurveEditorDialogState,
+    pub sprey_desen: crate::ui::sprey_desen::SpreyDesen,
     pub point_multiply_dlg: PointMultiplyDialogState,
     pub format_convert_dlg: FormatConvertDialogState,
     m1_prompt_targets: Vec<M1Installation>,
@@ -510,6 +511,7 @@ impl KalipEditorApp {
             neckline_props_dlg: NecklinePropsDialogState::default(),
             ref_line_select_dlg: RefLineSelectDialogState::default(),
             curve_editor_dlg: CurveEditorDialogState::default(),
+            sprey_desen: Default::default(),
             point_multiply_dlg: PointMultiplyDialogState::default(),
             format_convert_dlg: FormatConvertDialogState::default(),
             m1_prompt_targets,
@@ -3307,6 +3309,7 @@ impl KalipEditorApp {
                 AppAction::ShowHelp => {
                     self.state.help_open = true;
                 }
+                AppAction::SpreyDesen => self.sprey_desen.open = true,
                 AppAction::ShowAbout => {
                     self.state.about_open = true;
                 }
@@ -3905,6 +3908,7 @@ impl KalipEditorApp {
         }
 
         // 2. Curve / Line Editor Modal (drawn BEFORE LinePropsDialog so both stay open simultaneously with LineProps on top)
+        self.sprey_desen.show(ctx, &self.doc);
         self.curve_editor_dlg
             .show(ctx, &mut self.doc, &mut self.undo, &mut self.state);
 

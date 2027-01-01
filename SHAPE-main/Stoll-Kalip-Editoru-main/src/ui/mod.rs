@@ -11,6 +11,7 @@ pub mod line_props_dialog;
 pub mod menu_toolbar;
 pub mod ole_drop;
 pub mod point_multiply_dialog;
+pub mod sprey_desen;
 pub mod theme;
 pub mod top_panel;
 
@@ -355,6 +356,7 @@ impl UiState {
 #[derive(Debug, Clone)]
 pub enum AppAction {
     // File menu
+    SpreyDesen,
     NewFile,
     OpenShv,
     OpenShp,

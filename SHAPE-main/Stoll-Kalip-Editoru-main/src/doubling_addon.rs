@@ -29,7 +29,8 @@ const CAVE_RVA: u32 = 0x0012_1000;
 const CAVE_VA: u32 = IMAGE_BASE + CAVE_RVA;
 const CAVE_RAW_OFF: usize = 0x0011_b200;
 const CAVE_TOTAL_LEN: usize = 0x2000; // 8192 bytes in dedicated `.klpd` section, 0 relocs
-const MARKER_BYTES: &[u8; 8] = b"KLPD31\0\0";
+const MARKER_BYTES: &[u8; 8] = b"KLPD32\0\0";
+const MARKER_BYTES_V31: &[u8; 8] = b"KLPD31\0\0";
 const MARKER_BYTES_V30: &[u8; 8] = b"KLPD30\0\0";
 const MARKER_BYTES_V29: &[u8; 8] = b"KLPD29\0\0";
 const MARKER_BYTES_V28: &[u8; 8] = b"KLPD28\0\0";
@@ -246,6 +247,7 @@ fn file_has_any_klpd_marker(path: &Path) -> bool {
     matches!(
         read_marker_at_tail(path).as_ref(),
         Some(MARKER_BYTES)
+            | Some(MARKER_BYTES_V31)
             | Some(MARKER_BYTES_V30)
             | Some(MARKER_BYTES_V29)
             | Some(MARKER_BYTES_V28)
@@ -705,6 +707,39 @@ fn clear_relocs_in_range(buf: &mut [u8], rva_start: u32, len: usize) -> usize {
 }
 
 /// Apply the relocation-safe per-line Doubling Add-on patch to clean M1plus `8.0.010` bytes.
+/// DENEME: `FairIsleMdvAnalyzer::Analyze` kenar farkını `max(0, fark)` ile keser,
+/// bu yüzden artırmada doubling işareti oluşmaz. Altı yerde `abs(fark)` yapılır.
+/// (yeni baytlar, eski baytlar) aynı uzunlukta; hepsi tutmazsa hiçbiri yazılmaz.
+fn apply_widening_experiment(buf: &mut [u8]) -> bool {
+    // sub eax,X; mov r,0; cmovns r,eax  ->  sub eax,X; mov r,eax; neg r; cmovs r,eax; nop
+    const A: [u8; 10] = [0x2b, 0xc6, 0xba, 0, 0, 0, 0, 0x0f, 0x49, 0xd0];
+    const A2: [u8; 10] = [0x2b, 0xc6, 0x89, 0xc2, 0xf7, 0xda, 0x0f, 0x48, 0xd0, 0x90];
+    const C: [u8; 10] = [0x2b, 0xc3, 0xb9, 0, 0, 0, 0, 0x0f, 0x49, 0xc8];
+    const C2: [u8; 10] = [0x2b, 0xc3, 0x89, 0xc1, 0xf7, 0xd9, 0x0f, 0x48, 0xc8, 0x90];
+    const E: [u8; 10] = [0x2b, 0xc1, 0xb9, 0, 0, 0, 0, 0x0f, 0x49, 0xc8];
+    const E2: [u8; 10] = [0x2b, 0xc1, 0x89, 0xc1, 0xf7, 0xd9, 0x0f, 0x48, 0xc8, 0x90];
+    const B: [u8; 12] = [0x8b, 0xc6, 0xba, 0, 0, 0, 0, 0x2b, 0xc1, 0x0f, 0x49, 0xd0];
+    const B2: [u8; 12] = [0x8b, 0xc6, 0x2b, 0xc1, 0x89, 0xc2, 0xf7, 0xda, 0x0f, 0x48, 0xd0, 0x90];
+    const F: [u8; 12] = [0x8b, 0xc6, 0x2b, 0xc1, 0xb9, 0, 0, 0, 0, 0x0f, 0x49, 0xc8];
+    const F2: [u8; 12] = [0x8b, 0xc6, 0x2b, 0xc1, 0x89, 0xc1, 0xf7, 0xd9, 0x0f, 0x48, 0xc8, 0x90];
+    let sites: [(u32, &[u8], &[u8]); 6] = [
+        (0x1003_7658, &A, &A2),
+        (0x1003_77db, &B, &B2),
+        (0x1003_7970, &C, &C2),
+        (0x1003_7b02, &B, &B2),
+        (0x1003_7c93, &E, &E2),
+        (0x1003_7e12, &F, &F2),
+    ];
+    if !sites.iter().all(|(va, old, _)| bytes_match_at(buf, *va, old)) {
+        return false;
+    }
+    for (va, _, new) in sites {
+        let off = va_to_off(va);
+        buf[off..off + new.len()].copy_from_slice(new);
+    }
+    true
+}
+
 pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
     if !is_supported_original_bytes(orig) {
         return Err(tr_en(
@@ -2197,6 +2232,8 @@ pub fn patch_kaw_utils_bytes(orig: &[u8]) -> Result<Vec<u8>, String> {
         ));
     }
 
+    apply_widening_experiment(&mut out);
+
     // Append clean 4 KB executable `.klpd` section (zero relocations, zero header collisions).
     let e_lfanew = u32::from_le_bytes(out[0x3c..0x40].try_into().unwrap()) as usize;
     let opt_hdr_size =
@@ -2659,6 +2696,8 @@ mod tests {
         }
         assert_eq!(patched.len(), CAVE_RAW_OFF + CAVE_TOTAL_LEN);
         assert_eq!(&patched[CAVE_RAW_OFF..CAVE_RAW_OFF + 8], MARKER_BYTES);
+        let off = va_to_off(0x1003_7658);
+        assert_eq!(&patched[off..off + 4], &[0x2b, 0xc6, 0x89, 0xc2], "artirma denemesi yazilmadi");
         let cave_slice = &patched[CAVE_RAW_OFF..CAVE_RAW_OFF + 0x100];
         // Verify fetch_edge_code reads M3_Mdv* directly from [esi - 0x60a4] (8b b6 5c 9f ff ff).
         let mdv_load = [0x8b, 0xb6, 0x5c, 0x9f, 0xff, 0xff];

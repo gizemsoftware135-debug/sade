@@ -211,7 +211,7 @@ fn renk_secici(ui: &mut egui::Ui, id: &str, renk: &mut [u8; 3]) {
         .width(82.0)
         .show_ui(ui, |ui| {
             for (ad, rgb) in RENK_PALETI {
-                let r = ui.horizontal(|ui| {
+                let mut r = ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                     ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
                     ui.selectable_label(*renk == *rgb, *ad)

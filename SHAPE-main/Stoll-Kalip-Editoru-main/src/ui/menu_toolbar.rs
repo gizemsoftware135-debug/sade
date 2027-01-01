@@ -1181,6 +1181,17 @@ pub fn show_toolbar(
                     }
                 }
 
+                if studio_tile(
+                    ui,
+                    ChipIcon::Sprey,
+                    tr_en("Sprey Desen", "Spray"),
+                    tr_en("Kalıba göre renkli sprey deseni (BMP)", "Color spray pattern (BMP)"),
+                    false,
+                    true,
+                ) {
+                    actions.push(AppAction::SpreyDesen);
+                }
+
                 if let Some(tag) = available_update_tag {
                     if studio_flashing_update_alert(ui, tag) {
                         actions.push(AppAction::ShowAbout);
@@ -1207,6 +1218,7 @@ enum ChipIcon {
     Glyph(StudioGlyph),
     /// Satır yüksekliği simgesi: `true` büyüt (+), `false` küçült (−).
     Rows(bool),
+    Sprey,
 }
 
 fn toolbar_micro_icon(ui: &mut Ui, kind: IconKind, size: f32) {
@@ -1229,6 +1241,7 @@ fn toolbar_accent(icon: ChipIcon) -> Color32 {
         ChipIcon::Glyph(StudioGlyph::UpdateAlert) => Color32::from_rgb(205, 65, 65),
         ChipIcon::Rows(true) => Color32::from_rgb(20, 150, 90),
         ChipIcon::Rows(false) => Color32::from_rgb(200, 80, 60),
+        ChipIcon::Sprey => Color32::from_rgb(140, 60, 180),
         ChipIcon::Bitmap(_) => Color32::from_rgb(65, 110, 175),
         _ => Color32::from_rgb(70, 105, 155),
     }
@@ -1281,6 +1294,11 @@ fn studio_tile(
             paint_icon(painter, ic_rect, ic, enabled);
         }
         ChipIcon::Glyph(gl) => paint_studio_glyph(painter, ic_rect, gl, ink),
+        ChipIcon::Sprey => {
+            for (x, y, r) in [(-7.0, 5.0, 2.8), (-2.0, -1.0, 2.4), (-6.0, -6.0, 1.4), (3.0, 5.0, 2.0), (4.0, -6.0, 1.8), (8.0, 0.0, 1.4), (8.0, -8.0, 1.0)] {
+                painter.circle_filled(ic_rect.center() + vec2(x, y), r, ink);
+            }
+        }
         ChipIcon::Rows(plus) => {
             let pen = Stroke::new(2.2_f32, ink);
             let (l, c) = (ic_rect.left(), ic_rect.center());

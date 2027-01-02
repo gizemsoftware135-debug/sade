@@ -13,11 +13,17 @@ pub struct SpreyDesen {
     durum: String,
     /// Paletin boyayacağı kutu: 0 zemin, 1-3 renkler, 4 lage
     secili: usize,
-    /// Tıklanan baklavanın (aynalanmış) hücre numarası
-    tiklanan: Option<(i64, i64)>,
-    /// Ön izleme büyütmesi (0 = sığdır) ve kaydırma
+    /// Baklava boyama fırçasının rengi
+    firca: Option<[u8; 3]>,
     zoom: f32,
+    /// Örgü görünümü ve ilmek boy oranı (% , 0 = 90)
+    orgu: bool,
+    boy_orani: u32,
     kay: egui::Vec2,
+    /// Geri Al / İleri Al geçmişi ve son kaydedilen durum
+    geri: Vec<Ayar>,
+    ileri: Vec<Ayar>,
+    onceki: Option<Ayar>,
 }
 
 #[derive(Clone)]
@@ -79,7 +85,7 @@ impl Ayar {
         v.extend([self.tip, self.en, self.boy, self.cizgi, rgb(self.lage)]);
         v.extend([self.ara, self.sira, self.zemin_dahil, self.bir_bir]);
         for &((i, j), c) in &self.ozel {
-            v.extend([(i + 10_000) as u32, (j + 10_000) as u32, rgb(c)]);
+            v.extend([(i + 20_000) as u32, (j + 20_000) as u32, rgb(c)]);
         }
         v
     }
@@ -123,7 +129,8 @@ impl Ayar {
             bir_bir: v[18].min(1),
             ozel: v[19..]
                 .chunks_exact(3)
-                .map(|t| ((t[0] as i64 - 10_000, t[1] as i64 - 10_000), rgb(t[2])))
+                .filter(|t| t[0] >= 15_000) // eski (aynalı) boyamalar atlanır
+                .map(|t| ((t[0] as i64 - 20_000, t[1] as i64 - 20_000), rgb(t[2])))
                 .collect(),
         }
     }
@@ -203,11 +210,22 @@ fn uvd(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64, i64) {
     (dx * boy + dy * en, dx * boy - dy * en, 2 * en * boy)
 }
 
+/// Baklavanın kendi (aynalanmamış) numarası: yalnız tıklanan boyansın diye.
+fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
+    let (u, v, d) = uvd(a, x, y, w, h);
+    let (mut i, mut j) = (u.div_euclid(d), v.div_euclid(d));
+    // Aynalanmış hücreyi bulunduğu tarafa geri çevir: kenarlar desenle birebir kalır
+    if 2 * y + 1 < h {
+        (i, j) = (j + 1, i - 1);
+    }
+    if 2 * x + 1 < w {
+        (i, j) = (-j - 1, -i - 1);
+    }
+    (i, j)
+}
+
 /// Bir baklavanın rengi: tek tek boyandıysa o, yoksa sıradaki renk.
 fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
-    if let Some(&(_, c)) = a.ozel.iter().find(|(h, _)| *h == (i, j)) {
-        return c;
-    }
     // 0: yatay sıralar, 1: dikey sütunlar (orta baklava her ikisinde 0)
     let no = if a.sira == 0 {
         (i - j - 1).abs()
@@ -238,6 +256,12 @@ fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
         return a.lage;
     }
     let (i, j) = (u.div_euclid(d), v.div_euclid(d));
+    if !a.ozel.is_empty() {
+        let k = hucre(a, x, y, w, h);
+        if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
+            return c;
+        }
+    }
     hucre_rengi(a, i, j)
 }
 
@@ -268,6 +292,62 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
             }
         })
         .collect()
+}
+
+/// Bir ilmeğin çizgisi: gölgeli, yuvarlak uçlu iplik.
+fn iplik(img: &mut ColorImage, a: (f32, f32), b: (f32, f32), kalin: f32, renk: [u8; 3]) {
+    // Önce koyu gölge (biraz kalın), sonra iplik
+    for (r, c, alfa) in [(kalin * 0.5 + 0.4, [18, 20, 24], 145.0 / 255.0), (kalin * 0.5, renk, 1.0)] {
+        let [gw, gh] = img.size;
+        let x0 = (a.0.min(b.0) - r - 1.0).max(0.0) as usize;
+        let x1 = ((a.0.max(b.0) + r + 1.0).max(0.0) as usize).min(gw);
+        let y0 = (a.1.min(b.1) - r - 1.0).max(0.0) as usize;
+        let y1 = ((a.1.max(b.1) + r + 1.0).max(0.0) as usize).min(gh);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let boy2 = (dx * dx + dy * dy).max(0.001);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (px, py) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
+                let t = ((px * dx + py * dy) / boy2).clamp(0.0, 1.0);
+                let ortu = (r + 0.5 - (px - t * dx).hypot(py - t * dy)).clamp(0.0, 1.0) * alfa;
+                if ortu > 0.0 {
+                    let p = &mut img.pixels[y * gw + x];
+                    let k = |e: u8, n: u8| (e as f32 + (n as f32 - e as f32) * ortu) as u8;
+                    *p = Color32::from_rgb(k(p.r(), c[0]), k(p.g(), c[1]), k(p.b(), c[2]));
+                }
+            }
+        }
+    }
+}
+
+/// Örgü görünümü: 1 piksel = 1 ilmek. `px` satır 0 altta.
+fn orgu_resmi(w: usize, h: usize, px: &[[u8; 3]], oran: f32) -> ColorImage {
+    let mut gen: f32 = if w > 500 || h > 500 { 7.0 } else { 10.0 };
+    // Ekran kartı sınırını aşmasın
+    gen = gen.min(4096.0 / (w as f32 * 0.74)).min(4096.0 / (h as f32 * oran));
+    let sutun = (gen * 0.74).round().max(2.0);
+    let satir = (gen * oran).round().max(2.0);
+    let size = [w * sutun as usize, h * satir as usize];
+    let mut img = ColorImage {
+        size,
+        pixels: vec![Color32::from_rgb(145, 150, 158); size[0] * size[1]],
+    };
+    let kalin = (sutun / 0.74 * 0.22).max(1.1);
+    // İki geçiş: önce bütün üst katmanlar, sonra alt katmanlar
+    for (ust_y, alt_y, ust_x, alt_x) in [(-0.28, 0.14, 0.36, 0.10), (0.12, 1.15, 0.10, 0.42)] {
+        for (no, sira) in px.chunks(w).rev().enumerate() {
+            let y = no as f32 * satir;
+            for (i, &c) in sira.iter().enumerate() {
+                let x = i as f32 * sutun;
+                for (u, a) in [(ust_x, alt_x), (1.0 - ust_x, 1.0 - alt_x)] {
+                    let bas = (x + sutun * u, y + satir * ust_y);
+                    let son = (x + sutun * a, y + satir * alt_y);
+                    iplik(&mut img, bas, son, kalin, c);
+                }
+            }
+        }
+    }
+    img
 }
 
 fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
@@ -314,14 +394,8 @@ fn kare(ui: &mut egui::Ui, c: [u8; 3], secili: bool) -> egui::Response {
 }
 
 /// Üstte kullanılan renkler (boyanacak olanı seç), altta palet.
-fn renk_secimi(
-    ui: &mut egui::Ui,
-    a: &mut Ayar,
-    secili: &mut usize,
-    tiklanan: Option<(i64, i64)>,
-) {
-    let tiklanan = tiklanan.filter(|_| a.tip == 1);
-    if *secili == 5 && tiklanan.is_none() {
+fn renk_secimi(ui: &mut egui::Ui, a: &mut Ayar, secili: &mut usize, firca: &mut [u8; 3]) {
+    if *secili == 5 && a.tip != 1 {
         *secili = 0;
     }
     let adet = a.adet as usize;
@@ -329,7 +403,6 @@ fn renk_secimi(
     if (1..=3).contains(secili) && *secili > adet || *secili == 4 && !lage_var {
         *secili = 0;
     }
-    let gorunen = tiklanan.map_or(a.zemin, |(i, j)| hucre_rengi(a, i, j));
     ui.horizontal_wrapped(|ui| {
         let mut kutu = |ui: &mut egui::Ui, no: usize, ad: &str, c: [u8; 3]| {
             ui.label(ad);
@@ -344,38 +417,28 @@ fn renk_secimi(
         if lage_var {
             kutu(ui, 4, "Lage", a.lage);
         }
-        if tiklanan.is_some() {
-            kutu(ui, 5, "Tıklanan", gorunen);
+        if a.tip == 1 {
+            kutu(ui, 5, "Boya", *firca);
         }
     });
-    let mut baklava_rengi = gorunen;
     let hedef = match *secili {
-        5 => &mut baklava_rengi,
+        5 => firca,
         0 => &mut a.zemin,
         4 => &mut a.lage,
         n => &mut a.renk[n - 1],
     };
-    let mut boyandi = false;
     egui::Grid::new("sprey_palet").spacing([4.0, 2.0]).show(ui, |ui| {
         for (i, &n) in PALET.iter().enumerate() {
             let b = n.to_be_bytes();
             let c = [b[1], b[2], b[3]];
             if kare(ui, c, *hedef == c).clicked() {
                 *hedef = c;
-                boyandi = true;
             }
             if i % 4 == 3 {
                 ui.end_row();
             }
         }
     });
-    if let (5, Some(h)) = (*secili, tiklanan) {
-        // Palete tıklandıysa yalnız bu baklava boyanır
-        if boyandi {
-            a.ozel.retain(|o| o.0 != h);
-            a.ozel.push((h, baklava_rengi));
-        }
-    }
     if !a.ozel.is_empty() && ui.button("Tek tek boyananları sıfırla").clicked() {
         a.ozel.clear();
     }
@@ -446,7 +509,7 @@ impl SpreyDesen {
             if ui.button("Sığdır").clicked() {
                 self.zoom = 0.0;
             }
-            ui.label("Tekerlek: zoom, sürükle: taşı, tıkla: baklava seç");
+            ui.label("Tekerlek: zoom, sürükle: taşı, tıkla: baklavayı boya");
         });
         let (alan, yanit) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -487,6 +550,34 @@ impl SpreyDesen {
             ui.label("Ana kesimin şekli okunamadı. Önce bir kalıp açın.");
             return;
         };
+        if self.onceki.is_none() {
+            self.onceki = Some(a.clone());
+        }
+        let (mut geri, mut ileri) = ui.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
+            )
+        });
+        ui.horizontal(|ui| {
+            geri |= ui
+                .add_enabled(!self.geri.is_empty(), egui::Button::new("↶ Geri Al"))
+                .clicked();
+            ileri |= ui
+                .add_enabled(!self.ileri.is_empty(), egui::Button::new("↷ İleri Al"))
+                .clicked();
+        });
+        if geri {
+            if let Some(eski) = self.geri.pop() {
+                self.ileri.extend(self.onceki.replace(eski.clone()));
+                a = eski;
+            }
+        } else if ileri {
+            if let Some(yeni) = self.ileri.pop() {
+                self.geri.extend(self.onceki.replace(yeni.clone()));
+                a = yeni;
+            }
+        }
         ui.horizontal_top(|ui| {
             egui::ScrollArea::vertical().id_salt("sprey_ayar").show(ui, |ui| {
             ui.vertical(|ui| {
@@ -496,7 +587,9 @@ impl SpreyDesen {
                     ui.selectable_value(&mut a.tip, 1, "Lageli Baklava");
                 });
                 sayi(ui, "Renk sayısı", &mut a.adet, 1, 3);
-                renk_secimi(ui, &mut a, &mut self.secili, self.tiklanan);
+                let mut firca = self.firca.unwrap_or([0xF0, 0x96, 0x00]);
+                renk_secimi(ui, &mut a, &mut self.secili, &mut firca);
+                self.firca = Some(firca);
                 if a.tip == 1 {
                     sayi(ui, "Genişlik (iğne)", &mut a.en, 4, 200);
                     sayi(ui, "Boy (sıra)", &mut a.boy, 4, 400);
@@ -558,6 +651,13 @@ impl SpreyDesen {
                         };
                     }
                 }
+                ui.checkbox(&mut self.orgu, "🧶 Örgü Görünümü");
+                if self.boy_orani == 0 {
+                    self.boy_orani = 90;
+                }
+                if self.orgu {
+                    sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 50, 150);
+                }
                 ui.label(format!("{w} iğne x {h} sıra"));
                 ui.label(&self.durum);
             });
@@ -565,40 +665,59 @@ impl SpreyDesen {
             // Ön izleme yalnızca ayar ya da kalıp değişince yeniden üretilir
             let mut anahtar: Vec<u64> = a.sayilar().into_iter().map(u64::from).collect();
             anahtar.extend([w as u64, h as u64]);
+            anahtar.extend([self.orgu as u64, self.boy_orani as u64]);
             anahtar.push(
                 m.iter()
                     .fold(0u64, |s, &b| s.wrapping_mul(1_099_511_628_211) ^ b as u64 ^ 1),
             );
             if anahtar != self.son || self.tex.is_none() {
                 let px = uret(&a, w, h, &m);
-                let pixels = px
-                    .chunks(w)
-                    .rev()
-                    .flatten()
-                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-                    .collect();
-                let img = ColorImage { size: [w, h], pixels };
-                self.tex = Some(ui.ctx().load_texture("sprey", img, TextureOptions::NEAREST));
+                let (img, suzgec) = if self.orgu {
+                    let oran = self.boy_orani as f32 / 100.0;
+                    (orgu_resmi(w, h, &px, oran), TextureOptions::LINEAR)
+                } else {
+                    let pixels = px
+                        .chunks(w)
+                        .rev()
+                        .flatten()
+                        .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+                        .collect();
+                    (ColorImage { size: [w, h], pixels }, TextureOptions::NEAREST)
+                };
+                self.tex = Some(ui.ctx().load_texture("sprey", img, suzgec));
                 self.son = anahtar;
             }
             if let Some(tex) = self.tex.as_ref().map(egui::TextureHandle::id) {
                 // İlmek ölçüsüne göre gerçek en/boy oranı
                 let sx = stitches_to_mm(1000, &doc.header);
                 let sy = rows_to_mm(1000, &doc.header);
-                let boyut = egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32);
+                let boyut = if self.orgu {
+                    let oran = self.boy_orani as f32 / 100.0;
+                    egui::vec2(w as f32 * 0.74, h as f32 * oran)
+                } else {
+                    egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32)
+                };
                 let tik = ui.vertical(|ui| self.on_izleme(ui, tex, boyut)).inner;
                 if let Some(t) = tik.filter(|_| a.tip == 1) {
                     let x = ((t.x * w as f32) as usize).min(w - 1);
                     let y = h - 1 - ((t.y * h as f32) as usize).min(h - 1);
                     if m[y * w + x] {
-                        let (u, v, d) = uvd(&a, x, y, w, h);
-                        self.tiklanan = Some((u.div_euclid(d), v.div_euclid(d)));
+                        let k = hucre(&a, x, y, w, h);
+                        let c = self.firca.unwrap_or([0xF0, 0x96, 0x00]);
+                        a.ozel.retain(|o| o.0 != k);
+                        a.ozel.push((k, c));
                         self.secili = 5;
                         ui.ctx().request_repaint();
                     }
                 }
             }
         });
+        // Fare bırakılınca değişiklik tek adım olarak geçmişe yazılır
+        let degisti = self.onceki.as_ref().is_some_and(|o| o.sayilar() != a.sayilar());
+        if degisti && !ui.input(|i| i.pointer.any_down()) {
+            self.geri.extend(self.onceki.replace(a.clone()));
+            self.ileri.clear();
+        }
         self.ayar = Some(a);
     }
 }

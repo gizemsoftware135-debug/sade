@@ -296,6 +296,19 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
+/// İlmek arası: ipliğin hafif gölgesi; koyu renkte hafif açığı.
+fn ilmek_arasi(c: [u8; 3]) -> Color32 {
+    let parlaklik = (c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100;
+    let ton = |v: u8| {
+        if parlaklik < 70 {
+            v.saturating_add(50)
+        } else {
+            (v as u16 * 8 / 10) as u8
+        }
+    };
+    Color32::from_rgb(ton(c[0]), ton(c[1]), ton(c[2]))
+}
+
 /// Görünen ilmekleri vektör olarak çizer: her yakınlıkta net, renkler desenle aynı.
 fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]) {
     let h = px.len() / w;
@@ -307,14 +320,26 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
     let y0 = ilk(gorunen.top() - resim.top(), sh);
     let y1 = (ilk(gorunen.bottom() - resim.top(), sh) + 1).min(h);
     // Sol bacak (ilmek içi oranlar); sağ bacak bunun aynası
+    // Bacaklar hücreden taşar ve alt sırayla bindirir: arada boşluk kalmaz
     const BACAK: [(f32, f32); 6] = [
-        (0.03, 0.08),
-        (0.22, -0.04),
-        (0.49, 0.52),
-        (0.49, 0.98),
-        (0.38, 1.02),
-        (0.06, 0.42),
+        (-0.02, 0.00),
+        (0.30, -0.16),
+        (0.52, 0.42),
+        (0.52, 1.12),
+        (0.30, 1.18),
+        (-0.02, 0.52),
     ];
+    // Önce bütün zeminler: sonradan çizilen zemin alttaki ilmeği kesmesin
+    for satir in y0..y1 {
+        for i in x0..x1 {
+            let c = px[(h - 1 - satir) * w + i];
+            let hucre = egui::Rect::from_min_size(
+                egui::pos2(resim.left() + i as f32 * sw, resim.top() + satir as f32 * sh),
+                egui::vec2(sw, sh),
+            );
+            painter.rect_filled(hucre, 0.0, ilmek_arasi(c));
+        }
+    }
     for satir in y0..y1 {
         // px satır 0 altta
         let sira = &px[(h - 1 - satir) * w..][..w];
@@ -322,26 +347,14 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
         for (i, &c) in sira.iter().enumerate().take(x1).skip(x0) {
             let x = resim.left() + i as f32 * sw;
             let iplik = Color32::from_rgb(c[0], c[1], c[2]);
-            // Açık renkte ilmek arası koyulaşır, siyah/lacivert gibi koyu renkte
-            // açılır: doku her renkte görünür
-            let parlaklik = (c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100;
-            let koyu = |v: u8| {
-                if parlaklik < 70 {
-                    v.saturating_add(60)
-                } else {
-                    (v as u16 * 7 / 10) as u8
-                }
-            };
-            let dip = Color32::from_rgb(koyu(c[0]), koyu(c[1]), koyu(c[2]));
-            let hucre = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(sw, sh));
-            painter.rect_filled(hucre, 0.0, dip);
             let sol = BACAK.iter().map(|&(u, v)| egui::pos2(x + u * sw, y + v * sh));
             let sag = BACAK
                 .iter()
                 .rev()
                 .map(|&(u, v)| egui::pos2(x + (1.0 - u) * sw, y + v * sh));
             for nokta in [sol.collect::<Vec<_>>(), sag.collect()] {
-                painter.add(egui::Shape::convex_polygon(nokta, iplik, egui::Stroke::NONE));
+                let kenar = egui::Stroke::new((sw * 0.06).min(1.5), ilmek_arasi(c));
+                painter.add(egui::Shape::convex_polygon(nokta, iplik, kenar));
             }
         }
     }
@@ -494,7 +507,9 @@ impl SpreyDesen {
     }
 
     /// Tekerlek: büyüt/küçült (imlecin olduğu yere). Sürükle: taşı. Çift tık: sığdır.
-    fn on_izleme(&mut self, ui: &mut egui::Ui, tex: egui::TextureId, boyut: egui::Vec2) -> Option<egui::Vec2> {
+    fn on_izleme(&mut self, ui: &mut egui::Ui, tex: egui::TextureId, boyut: egui::Vec2,
+        olcu: egui::Vec2,
+    ) -> Option<egui::Vec2> {
         let mut carpan = 1.0_f32;
         ui.horizontal(|ui| {
             if ui.button("➖").clicked() {
@@ -530,7 +545,7 @@ impl SpreyDesen {
         let fark = odak - alan.center();
         self.kay = fark - (fark - self.kay) * oran + yanit.drag_delta();
         self.zoom = yeni;
-        let sigdir = (alan.width() / boyut.x).min(alan.height() / boyut.y);
+        let sigdir = (alan.width() / olcu.x).min(alan.height() / olcu.y);
         let resim = egui::Rect::from_center_size(alan.center() + self.kay, boyut * sigdir * yeni);
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         let painter = ui.painter_at(alan);
@@ -656,10 +671,10 @@ impl SpreyDesen {
                 }
                 ui.checkbox(&mut self.orgu, "🧶 Örgü Görünümü");
                 if self.boy_orani == 0 {
-                    self.boy_orani = 90;
+                    self.boy_orani = 60;
                 }
                 if self.orgu {
-                    sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 50, 150);
+                    sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 30, 150);
                 }
                 ui.label(format!("{w} iğne x {h} sıra"));
                 ui.label(&self.durum);
@@ -697,7 +712,15 @@ impl SpreyDesen {
                 } else {
                     egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32)
                 };
-                let tik = ui.vertical(|ui| self.on_izleme(ui, tex, boyut)).inner;
+                let tik = ui.vertical(|ui| {
+                    // Sığdırma hep 90 oranına göre: oran azalınca örgü boyu kısalır
+                    let olcu = if self.orgu {
+                        egui::vec2(boyut.x, h as f32 * 0.9)
+                    } else {
+                        boyut
+                    };
+                    self.on_izleme(ui, tex, boyut, olcu)
+                }).inner;
                 if let Some(t) = tik.filter(|_| a.tip == 1) {
                     let x = ((t.x * w as f32) as usize).min(w - 1);
                     let y = h - 1 - ((t.y * h as f32) as usize).min(h - 1);

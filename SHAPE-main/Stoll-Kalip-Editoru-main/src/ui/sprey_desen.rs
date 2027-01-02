@@ -23,6 +23,15 @@ struct Ayar {
     bas: u32,
     bit: u32,
     tohum: u32,
+    /// 0: sprey, 1: lageli baklava
+    tip: u32,
+    en: u32,
+    boy: u32,
+    cizgi: u32,
+    lage: [u8; 3],
+    ara: u32,
+    sira: u32,
+    zemin_dahil: u32,
 }
 
 impl Default for Ayar {
@@ -36,6 +45,14 @@ impl Default for Ayar {
             bas: 0,
             bit: 100,
             tohum: 1,
+            tip: 0,
+            en: 24,
+            boy: 48,
+            cizgi: 1,
+            lage: [0, 0, 0],
+            ara: 4,
+            sira: 0,
+            zemin_dahil: 1,
         }
     }
 }
@@ -46,15 +63,21 @@ impl Ayar {
         let mut v = vec![rgb(self.zemin)];
         v.extend(self.renk.iter().map(|&c| rgb(c)));
         v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
+        v.extend([self.tip, self.en, self.boy, self.cizgi, rgb(self.lage)]);
+        v.extend([self.ara, self.sira, self.zemin_dahil]);
         v
     }
 
     fn oku() -> Self {
-        let v: Vec<u32> = dosya()
+        let mut v: Vec<u32> = dosya()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        if v.len() != 10 {
+        // Eski kayıt (yalnız sprey, 10 sayı) baklava varsayılanlarıyla tamamlanır.
+        if v.len() == 10 {
+            v.extend(Self::default().sayilar().into_iter().skip(10));
+        }
+        if v.len() != 18 {
             return Self::default();
         }
         let rgb = |n: u32| {
@@ -70,6 +93,14 @@ impl Ayar {
             bas: v[7].min(100),
             bit: v[8].min(100),
             tohum: v[9],
+            tip: v[10].min(1),
+            en: v[11].clamp(4, 200),
+            boy: v[12].clamp(4, 400),
+            cizgi: v[13].min(2),
+            lage: rgb(v[14]),
+            ara: v[15].clamp(1, 40),
+            sira: v[16].min(1),
+            zemin_dahil: v[17].min(1),
         }
     }
 
@@ -139,10 +170,45 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     z ^ (z >> 31)
 }
 
+/// Lageli baklava. Orta baklava kalıbın tam ortasındadır; desen ortadan iki yana
+/// ve yukarı/aşağı aynalanır. Yalnız tam sayı hesabı: yuvarlama simetriyi bozamaz.
+fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
+    let (en, boy) = (a.en as i64, a.boy as i64);
+    // Yarım ilmek biriminde ortaya uzaklık
+    let dx = (2 * x as i64 + 1 - w as i64).abs();
+    let dy = (2 * y as i64 + 1 - h as i64).abs() + boy;
+    let d = 2 * en * boy;
+    let (u, v) = (dx * boy + dy * en, dx * boy - dy * en);
+    // Çizgi kalınlığı: kopmadan tek ilmek
+    let yari = en.max(boy);
+    let kay = if a.cizgi == 2 { a.ara as i64 * boy } else { 0 };
+    let uzerinde = |t: i64| ((t.rem_euclid(d) - d / 2).abs() - kay).abs() <= yari;
+    if a.cizgi > 0 && (uzerinde(u) || uzerinde(v)) {
+        return a.lage;
+    }
+    let (i, j) = (u.div_euclid(d), v.div_euclid(d));
+    // 0: yatay sıralar, 1: dikey sütunlar (orta baklava her ikisinde 0)
+    let no = if a.sira == 0 {
+        (i - j - 1).abs()
+    } else {
+        (i + j + 1).abs()
+    };
+    let adet = a.adet as i64;
+    let k = no % (adet + a.zemin_dahil as i64);
+    if k < adet {
+        a.renk[k as usize]
+    } else {
+        a.zemin
+    }
+}
+
 fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
     (0..w * h)
         .map(|i| {
             let (x, y) = (i % w, i / w);
+            if a.tip == 1 {
+                return if m[i] { baklava(a, x, y, w, h) } else { a.zemin };
+            }
             let fx = x as f64 / (w.max(2) - 1) as f64;
             let fy = y as f64 / (h.max(2) - 1) as f64;
             // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
@@ -218,35 +284,65 @@ impl SpreyDesen {
             ui.vertical(|ui| {
                 ui.set_width(230.0);
                 ui.horizontal(|ui| {
+                    ui.selectable_value(&mut a.tip, 0, "Sprey");
+                    ui.selectable_value(&mut a.tip, 1, "Lageli Baklava");
+                });
+                ui.horizontal(|ui| {
                     ui.label("Zemin:");
                     ui.color_edit_button_srgb(&mut a.zemin);
                 });
                 ui.add(egui::Slider::new(&mut a.adet, 1..=3).text("Renk sayısı"));
                 ui.horizontal(|ui| {
-                    ui.label("Sprey:");
+                    ui.label(if a.tip == 1 { "Baklava:" } else { "Sprey:" });
                     for c in a.renk.iter_mut().take(a.adet as usize) {
                         ui.color_edit_button_srgb(c);
                     }
                 });
-                ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
-                let adlar = [
-                    "Alttan üste",
-                    "Üstten alta",
-                    "Soldan sağa",
-                    "Sağdan sola",
-                    "Eşit sprey (tüm alana)",
-                ];
-                egui::ComboBox::from_label("Yön")
-                    .selected_text(adlar[a.yon as usize])
-                    .show_ui(ui, |ui| {
-                        for (i, ad) in adlar.iter().enumerate() {
-                            ui.selectable_value(&mut a.yon, i as u32, *ad);
-                        }
+                if a.tip == 1 {
+                    ui.add(egui::Slider::new(&mut a.en, 4..=200).text("Genişlik (iğne)"));
+                    ui.add(egui::Slider::new(&mut a.boy, 4..=400).text("Boy (sıra)"));
+                    let mut dahil = a.zemin_dahil == 1;
+                    ui.checkbox(&mut dahil, "Zemin rengi de sıraya girsin");
+                    a.zemin_dahil = dahil as u32;
+                    let siralar = ["Yatay sıralar", "Dikey sütunlar"];
+                    egui::ComboBox::from_label("Renk sırası")
+                        .selected_text(siralar[a.sira as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, ad) in siralar.iter().enumerate() {
+                                ui.selectable_value(&mut a.sira, i as u32, *ad);
+                            }
+                        });
+                    ui.horizontal(|ui| {
+                        ui.label("Lage:");
+                        ui.selectable_value(&mut a.cizgi, 0, "Yok");
+                        ui.selectable_value(&mut a.cizgi, 1, "1 çizgi");
+                        ui.selectable_value(&mut a.cizgi, 2, "2 çizgi");
+                        ui.color_edit_button_srgb(&mut a.lage);
                     });
-                ui.add(egui::Slider::new(&mut a.bas, 0..=100).text("Başlangıç %"));
-                ui.add(egui::Slider::new(&mut a.bit, 0..=100).text("Bitiş %"));
-                if ui.button("🎲 Yeniden Dağıt").clicked() {
-                    a.tohum = a.tohum.wrapping_add(1);
+                    if a.cizgi == 2 {
+                        ui.add(egui::Slider::new(&mut a.ara, 1..=40).text("Çizgi arası (iğne)"));
+                    }
+                } else {
+                    ui.add(egui::Slider::new(&mut a.yogunluk, 0..=100).text("Yoğunluk %"));
+                    let adlar = [
+                        "Alttan üste",
+                        "Üstten alta",
+                        "Soldan sağa",
+                        "Sağdan sola",
+                        "Eşit sprey (tüm alana)",
+                    ];
+                    egui::ComboBox::from_label("Yön")
+                        .selected_text(adlar[a.yon as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, ad) in adlar.iter().enumerate() {
+                                ui.selectable_value(&mut a.yon, i as u32, *ad);
+                            }
+                        });
+                    ui.add(egui::Slider::new(&mut a.bas, 0..=100).text("Başlangıç %"));
+                    ui.add(egui::Slider::new(&mut a.bit, 0..=100).text("Bitiş %"));
+                    if ui.button("🎲 Yeniden Dağıt").clicked() {
+                        a.tohum = a.tohum.wrapping_add(1);
+                    }
                 }
                 if ui.button("💾 BMP Kaydet").clicked() {
                     if let Some(p) = rfd::FileDialog::new()

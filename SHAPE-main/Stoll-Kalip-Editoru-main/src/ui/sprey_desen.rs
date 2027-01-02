@@ -62,8 +62,10 @@ struct Ekose {
     dikey: Vec<(u32, [u8; 3])>,
     yatay: Vec<(u32, [u8; 3])>,
     ayni: bool,
-    ayna: bool,
     orgu: u32,
+    /// Üretimde kullanılacak renk sayısı ve tip
+    adet: u32,
+    stil: u32,
 }
 
 impl Default for Ekose {
@@ -78,8 +80,9 @@ impl Default for Ekose {
             yatay: dikey.clone(),
             dikey,
             ayni: true,
-            ayna: true,
             orgu: 1,
+            adet: 4,
+            stil: 0,
         }
     }
 }
@@ -122,13 +125,14 @@ impl Ayar {
             v.extend([(i + 20_000) as u32, (j + 20_000) as u32, rgb(c)]);
         }
         let e = &self.ekose;
-        v.extend([u32::MAX, e.ayni as u32, e.ayna as u32, e.orgu]);
+        v.extend([u32::MAX, e.ayni as u32, 0, e.orgu]);
         for liste in [&e.dikey, &e.yatay] {
             v.push(liste.len() as u32);
             for &(k, c) in liste.iter() {
                 v.extend([k, rgb(c)]);
             }
         }
+        v.extend([e.adet, e.stil]);
         v
     }
 
@@ -196,9 +200,9 @@ impl Ayar {
 fn ekose_oku(v: &[u32]) -> Ekose {
     let mut it = v.iter().copied().skip(1);
     let mut oku = || -> Option<Ekose> {
-        let (ayni, ayna, orgu) = (it.next()? == 1, it.next()? == 1, it.next()?.min(3));
+        let (ayni, _, orgu) = (it.next()? == 1, it.next()?, it.next()?.min(3));
         let mut liste = || -> Option<Vec<(u32, [u8; 3])>> {
-            let n = it.next()?.min(12);
+            let n = it.next()?.min(40);
             (0..n)
                 .map(|_| {
                     let k = it.next()?.clamp(1, 100);
@@ -208,28 +212,26 @@ fn ekose_oku(v: &[u32]) -> Ekose {
                 .collect()
         };
         let (dikey, yatay) = (liste()?, liste()?);
+        // Eski kayıtta bu iki sayı yoktur
+        let adet = it.next().unwrap_or(4).clamp(2, 8);
+        let stil = it.next().unwrap_or(0).min(2);
         (!dikey.is_empty() && !yatay.is_empty()).then_some(Ekose {
             dikey,
             yatay,
             ayni,
-            ayna,
             orgu,
+            adet,
+            stil,
         })
     };
     oku().unwrap_or_default()
 }
 
-/// Şerit dizisinde `t` konumundaki renk. Aynalıda dizi sonda geri döner (gerçek ekose "sett").
-fn serit_rengi(l: &[(u32, [u8; 3])], ayna: bool, t: i64) -> [u8; 3] {
-    let geri = if ayna && l.len() > 2 {
-        &l[1..l.len() - 1]
-    } else {
-        &[]
-    };
-    let dizi = || l.iter().chain(geri.iter().rev());
-    let toplam: i64 = dizi().map(|s| s.0 as i64).sum();
+/// Şerit dizisinde `t` konumundaki renk; dizi yansımadan baştan tekrar eder.
+fn serit_rengi(l: &[(u32, [u8; 3])], t: i64) -> [u8; 3] {
+    let toplam: i64 = l.iter().map(|s| s.0 as i64).sum();
     let mut kalan = t.rem_euclid(toplam.max(1));
-    for &(k, c) in dizi() {
+    for &(k, c) in l {
         if kalan < k as i64 {
             return c;
         }
@@ -238,22 +240,12 @@ fn serit_rengi(l: &[(u32, [u8; 3])], ayna: bool, t: i64) -> [u8; 3] {
     l[0].1
 }
 
-fn ekose_rengi(e: &Ekose, x: usize, y: usize, w: usize) -> [u8; 3] {
-    // Aynalıda ilk şerit kalıbın tam ortasına gelir, sağ-sol birebir aynı olur
-    let dx = if e.ayna {
-        (2 * x as i64 + 1 - w as i64).abs()
-    } else {
-        0
-    };
-    let tx = if e.ayna {
-        (dx + e.dikey[0].0 as i64) / 2
-    } else {
-        x as i64
-    };
+/// Soldan ve alttan başlayıp kalıbın tamamına yayılır.
+fn ekose_rengi(e: &Ekose, x: usize, y: usize) -> [u8; 3] {
     let yatay = if e.ayni { &e.dikey } else { &e.yatay };
-    let dikey_renk = serit_rengi(&e.dikey, e.ayna, tx);
-    let yatay_renk = serit_rengi(yatay, e.ayna, y as i64);
-    let n = if e.ayna { dx / 2 } else { x as i64 } + y as i64;
+    let dikey_renk = serit_rengi(&e.dikey, x as i64);
+    let yatay_renk = serit_rengi(yatay, y as i64);
+    let n = x + y;
     let dikey_ustte = match e.orgu {
         0 => n % 2 == 0,
         1 => n % 4 < 2,
@@ -267,44 +259,126 @@ fn ekose_rengi(e: &Ekose, x: usize, y: usize, w: usize) -> [u8; 3] {
     }
 }
 
-/// Kalınlık, renk, şerit sayısı ve kesişim örgüsünü baştan üretir.
-fn ekose_uret(tohum: u32) -> Ekose {
+/// Seçilen renk sayısı ve tipe göre yeni ekose. 0: serbest, 1: pencere, 2: eşit kareli.
+fn ekose_uret(tohum: u32, adet: u32, stil: u32) -> Ekose {
     let r = |i: usize, n: u64| rastgele(i, 7, tohum) % n;
-    let renk_sayisi = 2 + r(0, 3) as usize;
     let mut renkler: Vec<[u8; 3]> = Vec::new();
-    for i in 1..200 {
+    for i in 1..2000 {
         let b = PALET[r(i, 32) as usize].to_be_bytes();
         let c = [b[1], b[2], b[3]];
         if !renkler.contains(&c) {
             renkler.push(c);
         }
-        if renkler.len() == renk_sayisi {
+        if renkler.len() == adet as usize {
             break;
         }
     }
-    let dikey: Vec<(u32, [u8; 3])> = (0..3 + r(300, 4) as usize)
-        .map(|i| {
-            let kalin = if r(400 + i, 3) == 0 { 1 + r(500 + i, 3) } else { 4 + r(600 + i, 16) };
-            (kalin as u32, renkler[i % renkler.len()])
-        })
-        .collect();
+    let n = renkler.len();
+    let dikey: Vec<(u32, [u8; 3])> = match stil {
+        // Geniş zemin, aralarda her renkten ince tek çizgi
+        1 => {
+            let zemin = 10 + r(3000, 12) as u32;
+            (1..n)
+                .flat_map(|i| [(zemin, renkler[0]), (1 + r(3100 + i, 2) as u32, renkler[i])])
+                .collect()
+        }
+        // Bütün renkler eşit kalınlıkta sırayla
+        2 => {
+            let kalin = 3 + r(3200, 8) as u32;
+            renkler.iter().map(|&c| (kalin, c)).collect()
+        }
+        // Her renk en az bir kez, kalınlıklar karışık
+        _ => (0..n + r(3300, 4) as usize)
+            .map(|i| {
+                let kalin = if r(3400 + i, 3) == 0 {
+                    1 + r(3500 + i, 3)
+                } else {
+                    4 + r(3600 + i, 16)
+                };
+                (kalin as u32, renkler[i % n])
+            })
+            .collect(),
+    };
     Ekose {
         yatay: dikey.clone(),
         dikey,
         ayni: true,
-        ayna: true,
-        orgu: r(700, 2) as u32,
+        orgu: r(3700, 2) as u32,
+        adet,
+        stil,
     }
 }
 
+/// Geleneksel İskoç ekoseleri (yaklaşık oranlar). Yarım "sett" verilir, geri dönüşü eklenir.
+fn klasik_ekose(yarim: &[(u32, u32)]) -> Ekose {
+    let dikey: Vec<(u32, [u8; 3])> = yarim
+        .iter()
+        .chain(yarim[1..yarim.len() - 1].iter().rev())
+        .map(|&(k, n)| {
+            let b = n.to_be_bytes();
+            (k, [b[1], b[2], b[3]])
+        })
+        .collect();
+    let mut renkler: Vec<u32> = yarim.iter().map(|s| s.1).collect();
+    renkler.sort_unstable();
+    renkler.dedup();
+    Ekose {
+        yatay: dikey.clone(),
+        dikey,
+        ayni: true,
+        orgu: 1,
+        adet: (renkler.len() as u32).clamp(2, 8),
+        stil: 0,
+    }
+}
+
+const LACIVERT: u32 = 0x260E74;
+const SIYAH: u32 = 0x000000;
+const YESIL: u32 = 0x004000;
+const KIRMIZI: u32 = 0xFF0000;
+const SARI: u32 = 0xEEEE00;
+const BEYAZ: u32 = 0xFFFFFF;
+
+const BLACK_WATCH: [(u32, u32); 9] = [
+    (12, LACIVERT), (2, SIYAH), (2, LACIVERT), (2, SIYAH), (2, LACIVERT),
+    (12, SIYAH), (12, YESIL), (3, SIYAH), (12, YESIL),
+];
+
+const ROYAL_STEWART: [(u32, u32); 12] = [
+    (24, KIRMIZI), (4, LACIVERT), (6, SIYAH), (1, SARI), (1, SIYAH), (1, BEYAZ),
+    (1, SIYAH), (8, YESIL), (4, KIRMIZI), (1, SIYAH), (2, KIRMIZI), (2, BEYAZ),
+];
+
 fn ekose_ui(ui: &mut egui::Ui, a: &mut Ayar, secili: &mut usize) {
-    if ui.button("🎲 Rastgele Ekose Üret").clicked() {
+    let (mut adet, mut stil) = (a.ekose.adet, a.ekose.stil);
+    sayi(ui, "Renk sayısı", &mut adet, 2, 8);
+    let stiller = ["Serbest", "Pencere (ince çizgili)", "Eşit kareli"];
+    egui::ComboBox::from_label("Ekose tipi")
+        .selected_text(stiller[stil as usize])
+        .show_ui(ui, |ui| {
+            for (i, ad) in stiller.iter().enumerate() {
+                ui.selectable_value(&mut stil, i as u32, *ad);
+            }
+        });
+    let degisti = (adet, stil) != (a.ekose.adet, a.ekose.stil);
+    // Renk sayısı ya da tip değişince hemen yeniden üretilir
+    if ui.button("🎲 Rastgele Ekose Üret").clicked() || degisti {
         a.tohum = a.tohum.wrapping_add(1);
-        a.ekose = ekose_uret(a.tohum);
+        a.ekose = ekose_uret(a.tohum, adet, stil);
         *secili = 0;
     }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Klasik:");
+        if ui.button("Black Watch").clicked() {
+            a.ekose = klasik_ekose(&BLACK_WATCH);
+            *secili = 0;
+        }
+        if ui.button("Royal Stewart").clicked() {
+            a.ekose = klasik_ekose(&ROYAL_STEWART);
+            *secili = 0;
+        }
+    });
     let e = &mut a.ekose;
-    ui.checkbox(&mut e.ayna, "Aynalı (simetrik) ekose");
     if ui.checkbox(&mut e.ayni, "Yatay = dikey şeritler").changed() && !e.ayni {
         e.yatay = e.dikey.clone();
     }
@@ -335,7 +409,7 @@ fn ekose_ui(ui: &mut egui::Ui, a: &mut Ayar, secili: &mut usize) {
         if let Some(i) = sil.filter(|_| l.len() > 1) {
             l.remove(i);
         }
-        if l.len() < 12 && ui.button("+ Şerit ekle").clicked() {
+        if l.len() < 40 && ui.button("+ Şerit ekle").clicked() {
             l.push(l[l.len() - 1]);
             *secili = no * 100 + l.len() - 1;
         }
@@ -480,7 +554,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .map(|i| {
             let (x, y) = (i % w, i / w);
             if a.tip == 2 {
-                return if m[i] { ekose_rengi(&a.ekose, x, y, w) } else { a.zemin };
+                return if m[i] { ekose_rengi(&a.ekose, x, y) } else { a.zemin };
             }
             if a.tip == 1 {
                 return if m[i] { baklava(a, x, y, w, h) } else { a.zemin };

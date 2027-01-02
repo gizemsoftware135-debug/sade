@@ -201,7 +201,7 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Ortaya yatay simetrik, alttan (y = 0) ilk sıradan tam başlayacak u, v ve bölen.
+/// Ortaya yatay simetrik, ilk sıradan (y = 0) tam başlayacak u, v ve bölen.
 fn uvd(a: &Ayar, x: usize, y: usize, w: usize, _h: usize) -> (i64, i64, i64) {
     let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
     let dx = (2 * x as i64 + 1 - w as i64).abs();
@@ -210,7 +210,7 @@ fn uvd(a: &Ayar, x: usize, y: usize, w: usize, _h: usize) -> (i64, i64, i64) {
     (dx * boy + dy * en, dx * boy - dy * en, d)
 }
 
-/// Baklavanın tam hücre anahtarı: tıklanan baklava parçalanmadan tek hücre olarak boyanır.
+/// Baklavanın hücre anahtarı: çizim ve tıklama aynı anahtarı kullanır.
 fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
     let (u, v, d) = uvd(a, x, y, w, h);
     (u.div_euclid(d), v.div_euclid(d))
@@ -231,13 +231,19 @@ fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
     }
 }
 
-/// Lageli baklava: lage çizgileri korunur, özel boyama baklavanın tamamına uygulanır.
+/// Lageli baklava: lage çizgileri korunur, özel boyama ilgili baklavanın tamamına uygulanır.
 fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
     let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
     let (u, v, d) = uvd(a, x, y, w, h);
     let k = (u.div_euclid(d), v.div_euclid(d));
 
-    let yari = (en.max(boy) / 2).max(1).min(d / 4);
+    if !a.ozel.is_empty() {
+        if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
+            return c;
+        }
+    }
+
+    let yari = en.max(boy);
     let kay = if a.cizgi == 2 { a.ara as i64 * boy } else { 0 };
     let uzerinde = |t: i64| ((t.rem_euclid(d) - d / 2).abs() - kay).abs() <= yari;
     let lage_sirasi = a.bir_bir == 0 || y % 2 == 0;
@@ -245,11 +251,6 @@ fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
         return a.lage;
     }
 
-    if !a.ozel.is_empty() {
-        if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
-            return c;
-        }
-    }
     hucre_rengi(a, k.0, k.1)
 }
 

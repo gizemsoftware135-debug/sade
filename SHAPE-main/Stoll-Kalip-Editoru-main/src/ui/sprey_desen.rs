@@ -97,6 +97,7 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
+        // Eski kayıt (yalnız sprey, 10 sayı) baklava varsayılanlarıyla tamamlanır.
         if v.len() == 10 {
             v.extend(Self::default().sayilar().into_iter().skip(10));
         }
@@ -130,7 +131,7 @@ impl Ayar {
             bir_bir: v[18].min(1),
             ozel: v[19..]
                 .chunks_exact(3)
-                .filter(|t| t[0] >= 15_000)
+                .filter(|t| t[0] >= 15_000) // eski (aynalı) boyamalar atlanır
                 .map(|t| ((t[0] as i64 - 20_000, t[1] as i64 - 20_000), rgb(t[2])))
                 .collect(),
         }
@@ -194,6 +195,7 @@ fn maske(doc: &FormDocument) -> Option<(usize, usize, Vec<bool>)> {
     Some((w, h, m))
 }
 
+/// Çizgilenme yapmayan karıştırma (splitmix64).
 fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     let mut z = ((x as u64) << 40 ^ (y as u64) << 16 ^ t as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -201,25 +203,27 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Ortaya yatay simetrik, alttan (y = 0) ilk sıradan tam başlayacak u, v ve bölen.
+/// Yatayda ortaya aynalanmış, dikeyde ilk sıradan başlayan u, v ve bölen (yalnız tam sayı).
 fn uvd(a: &Ayar, x: usize, y: usize, w: usize, _h: usize) -> (i64, i64, i64) {
-    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
+    let (en, boy) = (a.en as i64, a.boy as i64);
+    // Yarım ilmek biriminde yatayda ortaya uzaklık, dikeyde ilk sıradan başlangıç
     let dx = (2 * x as i64 + 1 - w as i64).abs();
-    let dy = 2 * y as i64 + 1 + boy;
-    let d = (2 * en * boy).max(1);
-    (dx * boy + dy * en, dx * boy - dy * en, d)
+    let dy = 2 * y as i64 + 1;
+    (dx * boy + dy * en, dx * boy - dy * en, 2 * en * boy)
+}
+/// Baklavanın kendi (aynalanmamış) numarası: yalnız tıklanan boyansın diye.
+fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
+    let (u, v, d) = uvd(a, x, y, w, h);
+    let (mut i, mut j) = (u.div_euclid(d), v.div_euclid(d));
+    if 2 * x + 1 < w {
+        (i, j) = (-j - 1, -i - 1);
+    }
+    (i, j)
 }
 
-/// Tekil baklava anahtarı: aynalanmamış (x, y) düzleminde her baklava kendine özgüdür.
-fn hucre(a: &Ayar, x: usize, y: usize, _w: usize, _h: usize) -> (i64, i64) {
-    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
-    let d = (2 * en * boy).max(1);
-    let u = (x as i64) * boy + (y as i64) * en;
-    let v = (x as i64) * boy - (y as i64) * en;
-    (u.div_euclid(d), v.div_euclid(d))
-}
-
+/// Bir baklavanın rengi: tek tek boyandıysa o, yoksa sıradaki renk.
 fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
+    // 0: yatay sıralar, 1: dikey sütunlar (orta baklava her ikisinde 0)
     let no = if a.sira == 0 {
         (i - j - 1).abs()
     } else {
@@ -234,24 +238,27 @@ fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
     }
 }
 
-/// Lageli baklava: lage çizgileri korunur, özel boyama yalnızca ilgili hücreye uygulanır.
+/// Lageli baklava. Orta baklava kalıbın tam ortasındadır; desen ortadan iki yana
+/// ve yukarı/aşağı aynalanır. Yalnız tam sayı hesabı: yuvarlama simetriyi bozamaz.
 fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
-    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
+    let (en, boy) = (a.en as i64, a.boy as i64);
     let (u, v, d) = uvd(a, x, y, w, h);
+    // Çizgi kalınlığı: kopmadan tek ilmek
     let yari = en.max(boy);
     let kay = if a.cizgi == 2 { a.ara as i64 * boy } else { 0 };
     let uzerinde = |t: i64| ((t.rem_euclid(d) - d / 2).abs() - kay).abs() <= yari;
+    // 1x1: sıra sıra atlanır (kalıbın altından sayılır)
     let lage_sirasi = a.bir_bir == 0 || y % 2 == 0;
     if a.cizgi > 0 && lage_sirasi && (uzerinde(u) || uzerinde(v)) {
         return a.lage;
     }
+    let (i, j) = (u.div_euclid(d), v.div_euclid(d));
     if !a.ozel.is_empty() {
         let k = hucre(a, x, y, w, h);
         if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
             return c;
         }
     }
-    let (i, j) = (u.div_euclid(d), v.div_euclid(d));
     hucre_rengi(a, i, j)
 }
 
@@ -264,6 +271,8 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
             }
             let fx = x as f64 / (w.max(2) - 1) as f64;
             let fy = y as f64 / (h.max(2) - 1) as f64;
+            // 0: alttan üste, 1: üstten alta, 2: soldan sağa, 3: sağdan sola
+            // 0-3: dört yönlü geçiş, 4: bütün alana eşit sprey.
             let p = if a.yon == 4 {
                 a.yogunluk as f64 / 100.0
             } else {
@@ -282,6 +291,7 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
+/// İlmek arası: ipliğin hafif gölgesi; koyu renkte hafif açığı.
 fn ilmek_arasi(c: [u8; 3]) -> Color32 {
     let parlaklik = (c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100;
     let ton = |v: u8| {
@@ -294,6 +304,7 @@ fn ilmek_arasi(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(ton(c[0]), ton(c[1]), ton(c[2]))
 }
 
+/// Görünen ilmekleri vektör olarak çizer: her yakınlıkta net, renkler desenle aynı.
 fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]) {
     let h = px.len() / w;
     let (sw, sh) = (resim.width() / w as f32, resim.height() / h as f32);
@@ -303,6 +314,8 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
     let x1 = (ilk(gorunen.right() - resim.left(), sw) + 1).min(w);
     let y0 = ilk(gorunen.top() - resim.top(), sh);
     let y1 = (ilk(gorunen.bottom() - resim.top(), sh) + 1).min(h);
+    // Sol bacak (ilmek içi oranlar); sağ bacak bunun aynası
+    // Bacaklar hücreden taşar ve alt sırayla bindirir: arada boşluk kalmaz
     const BACAK: [(f32, f32); 6] = [
         (-0.02, 0.00),
         (0.30, -0.16),
@@ -311,6 +324,7 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
         (0.30, 1.18),
         (-0.02, 0.52),
     ];
+    // Önce bütün zeminler: sonradan çizilen zemin alttaki ilmeği kesmesin
     for satir in y0..y1 {
         for i in x0..x1 {
             let c = px[(h - 1 - satir) * w + i];
@@ -322,6 +336,7 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
         }
     }
     for satir in y0..y1 {
+        // px satır 0 altta
         let sira = &px[(h - 1 - satir) * w..][..w];
         let y = resim.top() + satir as f32 * sh;
         for (i, &c) in sira.iter().enumerate().take(x1).skip(x0) {
@@ -352,6 +367,7 @@ fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
     for v in [0u32, (stride * h) as u32, 2835, 2835, 0, 0] {
         o.extend(v.to_le_bytes());
     }
+    // 24-bit BMP satırları alttan üste yazılır ve 4 bayta hizalanır.
     for row in px.chunks(w).rev() {
         for c in row {
             o.extend([c[2], c[1], c[0]]);
@@ -361,6 +377,7 @@ fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
     o
 }
 
+/// Desen paleti (4 sütun x 8 sıra).
 const PALET: [u32; 32] = [
     0xFFFFFF, 0x4C4C4C, 0x0000FF, 0x00FF53, 0xA84700, 0xEE00EE, 0xFF0000, 0xF09600,
     0x8E8E00, 0x40ECFF, 0xEEEE00, 0xBD00BD, 0x99FF99, 0x979797, 0x7A0088, 0xA20065,
@@ -381,6 +398,7 @@ fn kare(ui: &mut egui::Ui, c: [u8; 3], secili: bool) -> egui::Response {
     yanit
 }
 
+/// Üstte kullanılan renkler (boyanacak olanı seç), altta palet.
 fn renk_secimi(ui: &mut egui::Ui, a: &mut Ayar, secili: &mut usize, firca: &mut [u8; 3]) {
     if *secili == 5 && a.tip != 1 {
         *secili = 0;
@@ -431,6 +449,7 @@ fn renk_secimi(ui: &mut egui::Ui, a: &mut Ayar, secili: &mut usize, firca: &mut 
     }
 }
 
+/// NumericUpDown: − / yazılabilir sayı / +. Butonu basılı tutunca sürekli sayar.
 fn sayi(ui: &mut egui::Ui, ad: &str, deger: &mut u32, alt: u32, ust: u32) {
     ui.horizontal(|ui| {
         let tus = |ui: &mut egui::Ui, yazi: &str| {
@@ -439,8 +458,9 @@ fn sayi(ui: &mut egui::Ui, ad: &str, deger: &mut u32, alt: u32, ust: u32) {
                 egui::Button::new(yazi).sense(egui::Sense::click_and_drag()),
             );
             if !r.is_pointer_button_down_on() {
-                return false;
+                return false; // bırakma anında ikinci kez sayma
             }
+            // İlk basışta bir adım, 0,4 sn sonra saniyede ~15 adım
             let (simdi, basildi, onceki) = ui.input(|i| {
                 let bas = i.pointer.press_start_time().unwrap_or(i.time);
                 (i.time, bas, i.time - i.stable_dt as f64)
@@ -481,11 +501,8 @@ impl SpreyDesen {
         });
     }
 
-    fn on_izleme(
-        &mut self,
-        ui: &mut egui::Ui,
-        tex: egui::TextureId,
-        boyut: egui::Vec2,
+    /// Tekerlek: büyüt/küçült (imlecin olduğu yere). Sürükle: taşı. Çift tık: sığdır.
+    fn on_izleme(&mut self, ui: &mut egui::Ui, tex: egui::TextureId, boyut: egui::Vec2,
         olcu: egui::Vec2,
     ) -> Option<egui::Vec2> {
         let mut carpan = 1.0_f32;
@@ -519,6 +536,7 @@ impl SpreyDesen {
         }
         let yeni = (self.zoom * carpan).clamp(0.2, 60.0);
         let oran = yeni / self.zoom;
+        // Odak noktasının altındaki ilmek yerinde kalır
         let fark = odak - alan.center();
         self.kay = fark - (fark - self.kay) * oran + yanit.drag_delta();
         self.zoom = yeni;
@@ -526,11 +544,13 @@ impl SpreyDesen {
         let resim = egui::Rect::from_center_size(alan.center() + self.kay, boyut * sigdir * yeni);
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         let painter = ui.painter_at(alan);
+        // İlmek ekranda çok küçükse düz renk göster (yanlış renk/hare oluşmasın)
         if self.orgu && self.genislik > 0 && resim.width() / self.genislik as f32 >= 3.0 {
             orgu_ciz(&painter, resim, self.genislik, &self.px);
         } else {
             painter.image(tex, resim, uv, Color32::WHITE);
         }
+        // Sürüklemeden tıklama: resmin içindeki oran (0..1)
         yanit
             .interact_pointer_pos()
             .filter(|p| yanit.clicked() && resim.contains(*p))
@@ -573,88 +593,89 @@ impl SpreyDesen {
         }
         ui.horizontal_top(|ui| {
             egui::ScrollArea::vertical().id_salt("sprey_ayar").show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(230.0);
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut a.tip, 0, "Sprey");
-                        ui.selectable_value(&mut a.tip, 1, "Lageli Baklava");
-                    });
-                    sayi(ui, "Renk sayısı", &mut a.adet, 1, 3);
-                    let mut firca = self.firca.unwrap_or([0xF0, 0x96, 0x00]);
-                    renk_secimi(ui, &mut a, &mut self.secili, &mut firca);
-                    self.firca = Some(firca);
-                    if a.tip == 1 {
-                        sayi(ui, "Genişlik (iğne)", &mut a.en, 4, 200);
-                        sayi(ui, "Boy (sıra)", &mut a.boy, 4, 400);
-                        let mut dahil = a.zemin_dahil == 1;
-                        ui.checkbox(&mut dahil, "Zemin rengi de sıraya girsin");
-                        a.zemin_dahil = dahil as u32;
-                        let siralar = ["Yatay sıralar", "Dikey sütunlar"];
-                        egui::ComboBox::from_label("Renk sırası")
-                            .selected_text(siralar[a.sira as usize])
-                            .show_ui(ui, |ui| {
-                                for (i, ad) in siralar.iter().enumerate() {
-                                    ui.selectable_value(&mut a.sira, i as u32, *ad);
-                                }
-                            });
-                        ui.horizontal(|ui| {
-                            ui.label("Lage:");
-                            ui.selectable_value(&mut a.cizgi, 0, "Yok");
-                            ui.selectable_value(&mut a.cizgi, 1, "1 çizgi");
-                            ui.selectable_value(&mut a.cizgi, 2, "2 çizgi");
-                        });
-                        let mut bb = a.bir_bir == 1;
-                        ui.checkbox(&mut bb, "Lage 1x1 (1 sıra var, 1 sıra yok)");
-                        a.bir_bir = bb as u32;
-                        if a.cizgi == 2 {
-                            sayi(ui, "Çizgi arası (iğne)", &mut a.ara, 1, 40);
-                        }
-                    } else {
-                        sayi(ui, "Yoğunluk %", &mut a.yogunluk, 0, 100);
-                        let adlar = [
-                            "Alttan üste",
-                            "Üstten alta",
-                            "Soldan sağa",
-                            "Sağdan sola",
-                            "Eşit sprey (tüm alana)",
-                        ];
-                        egui::ComboBox::from_label("Yön")
-                            .selected_text(adlar[a.yon as usize])
-                            .show_ui(ui, |ui| {
-                                for (i, ad) in adlar.iter().enumerate() {
-                                    ui.selectable_value(&mut a.yon, i as u32, *ad);
-                                }
-                            });
-                        sayi(ui, "Başlangıç %", &mut a.bas, 0, 100);
-                        sayi(ui, "Bitiş %", &mut a.bit, 0, 100);
-                        if ui.button("🎲 Yeniden Dağıt").clicked() {
-                            a.tohum = a.tohum.wrapping_add(1);
-                        }
-                    }
-                    if ui.button("💾 BMP Kaydet").clicked() {
-                        if let Some(p) = rfd::FileDialog::new()
-                            .add_filter("BMP", &["bmp"])
-                            .set_file_name("sprey.bmp")
-                            .save_file()
-                        {
-                            a.yaz();
-                            self.durum = match std::fs::write(&p, bmp(w, h, &uret(&a, w, h, &m))) {
-                                Ok(()) => format!("Kaydedildi: {}", p.display()),
-                                Err(e) => format!("Kaydedilemedi: {e}"),
-                            };
-                        }
-                    }
-                    ui.checkbox(&mut self.orgu, "🧶 Örgü Görünümü");
-                    if self.boy_orani == 0 {
-                        self.boy_orani = 60;
-                    }
-                    if self.orgu {
-                        sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 30, 150);
-                    }
-                    ui.label(format!("{w} iğne x {h} sıra"));
-                    ui.label(&self.durum);
+            ui.vertical(|ui| {
+                ui.set_width(230.0);
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut a.tip, 0, "Sprey");
+                    ui.selectable_value(&mut a.tip, 1, "Lageli Baklava");
                 });
+                sayi(ui, "Renk sayısı", &mut a.adet, 1, 3);
+                let mut firca = self.firca.unwrap_or([0xF0, 0x96, 0x00]);
+                renk_secimi(ui, &mut a, &mut self.secili, &mut firca);
+                self.firca = Some(firca);
+                if a.tip == 1 {
+                    sayi(ui, "Genişlik (iğne)", &mut a.en, 4, 200);
+                    sayi(ui, "Boy (sıra)", &mut a.boy, 4, 400);
+                    let mut dahil = a.zemin_dahil == 1;
+                    ui.checkbox(&mut dahil, "Zemin rengi de sıraya girsin");
+                    a.zemin_dahil = dahil as u32;
+                    let siralar = ["Yatay sıralar", "Dikey sütunlar"];
+                    egui::ComboBox::from_label("Renk sırası")
+                        .selected_text(siralar[a.sira as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, ad) in siralar.iter().enumerate() {
+                                ui.selectable_value(&mut a.sira, i as u32, *ad);
+                            }
+                        });
+                    ui.horizontal(|ui| {
+                        ui.label("Lage:");
+                        ui.selectable_value(&mut a.cizgi, 0, "Yok");
+                        ui.selectable_value(&mut a.cizgi, 1, "1 çizgi");
+                        ui.selectable_value(&mut a.cizgi, 2, "2 çizgi");
+                    });
+                    let mut bb = a.bir_bir == 1;
+                    ui.checkbox(&mut bb, "Lage 1x1 (1 sıra var, 1 sıra yok)");
+                    a.bir_bir = bb as u32;
+                    if a.cizgi == 2 {
+                        sayi(ui, "Çizgi arası (iğne)", &mut a.ara, 1, 40);
+                    }
+                } else {
+                    sayi(ui, "Yoğunluk %", &mut a.yogunluk, 0, 100);
+                    let adlar = [
+                        "Alttan üste",
+                        "Üstten alta",
+                        "Soldan sağa",
+                        "Sağdan sola",
+                        "Eşit sprey (tüm alana)",
+                    ];
+                    egui::ComboBox::from_label("Yön")
+                        .selected_text(adlar[a.yon as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, ad) in adlar.iter().enumerate() {
+                                ui.selectable_value(&mut a.yon, i as u32, *ad);
+                            }
+                        });
+                    sayi(ui, "Başlangıç %", &mut a.bas, 0, 100);
+                    sayi(ui, "Bitiş %", &mut a.bit, 0, 100);
+                    if ui.button("🎲 Yeniden Dağıt").clicked() {
+                        a.tohum = a.tohum.wrapping_add(1);
+                    }
+                }
+                if ui.button("💾 BMP Kaydet").clicked() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("BMP", &["bmp"])
+                        .set_file_name("sprey.bmp")
+                        .save_file()
+                    {
+                        a.yaz();
+                        self.durum = match std::fs::write(&p, bmp(w, h, &uret(&a, w, h, &m))) {
+                            Ok(()) => format!("Kaydedildi: {}", p.display()),
+                            Err(e) => format!("Kaydedilemedi: {e}"),
+                        };
+                    }
+                }
+                ui.checkbox(&mut self.orgu, "🧶 Örgü Görünümü");
+                if self.boy_orani == 0 {
+                    self.boy_orani = 60;
+                }
+                if self.orgu {
+                    sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 30, 150);
+                }
+                ui.label(format!("{w} iğne x {h} sıra"));
+                ui.label(&self.durum);
             });
+            });
+            // Ön izleme yalnızca ayar ya da kalıp değişince yeniden üretilir
             let mut anahtar: Vec<u64> = a.sayilar().into_iter().map(u64::from).collect();
             anahtar.extend([w as u64, h as u64]);
             anahtar.extend([self.orgu as u64, self.boy_orani as u64]);
@@ -677,6 +698,7 @@ impl SpreyDesen {
                 self.son = anahtar;
             }
             if let Some(tex) = self.tex.as_ref().map(egui::TextureHandle::id) {
+                // İlmek ölçüsüne göre gerçek en/boy oranı
                 let sx = stitches_to_mm(1000, &doc.header);
                 let sy = rows_to_mm(1000, &doc.header);
                 let boyut = if self.orgu {
@@ -685,16 +707,15 @@ impl SpreyDesen {
                 } else {
                     egui::vec2((w as f64 * sx) as f32, (h as f64 * sy) as f32)
                 };
-                let tik = ui
-                    .vertical(|ui| {
-                        let olcu = if self.orgu {
-                            egui::vec2(boyut.x, h as f32 * 0.9)
-                        } else {
-                            boyut
-                        };
-                        self.on_izleme(ui, tex, boyut, olcu)
-                    })
-                    .inner;
+                let tik = ui.vertical(|ui| {
+                    // Sığdırma hep 90 oranına göre: oran azalınca örgü boyu kısalır
+                    let olcu = if self.orgu {
+                        egui::vec2(boyut.x, h as f32 * 0.9)
+                    } else {
+                        boyut
+                    };
+                    self.on_izleme(ui, tex, boyut, olcu)
+                }).inner;
                 if let Some(t) = tik.filter(|_| a.tip == 1) {
                     let x = ((t.x * w as f32) as usize).min(w - 1);
                     let y = h - 1 - ((t.y * h as f32) as usize).min(h - 1);
@@ -709,6 +730,7 @@ impl SpreyDesen {
                 }
             }
         });
+        // Fare bırakılınca değişiklik tek adım olarak geçmişe yazılır
         let degisti = self.onceki.as_ref().is_some_and(|o| o.sayilar() != a.sayilar());
         if degisti && !ui.input(|i| i.pointer.any_down()) {
             self.geri.extend(self.onceki.replace(a.clone()));

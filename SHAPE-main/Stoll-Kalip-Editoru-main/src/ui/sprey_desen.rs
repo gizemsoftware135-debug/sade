@@ -205,11 +205,13 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
 
 /// Ortaya göre aynalanmış u, v ve bölen (yalnız tam sayı).
 fn uvd(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64, i64) {
-    let (en, boy) = (a.en as i64, a.boy as i64);
-    // Yarım ilmek biriminde ortaya uzaklık
+    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
     let dx = (2 * x as i64 + 1 - w as i64).abs();
-    let dy = (2 * y as i64 + 1 - h as i64).abs() + boy;
-    (dx * boy + dy * en, dx * boy - dy * en, 2 * en * boy)
+    // İlk sıranın (y = 0) baklava tepe/tabanına tam oturması için alt referanslı dy
+    let dy = 2 * y as i64 + 1 + boy;
+    let d = (2 * en * boy).max(1);
+    let _ = h;
+    (dx * boy + dy * en, dx * boy - dy * en, d)
 }
 
 /// Baklavanın kendi (aynalanmamış) numarası: yalnız tıklanan boyansın diye.

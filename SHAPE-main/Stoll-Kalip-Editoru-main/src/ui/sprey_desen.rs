@@ -18,6 +18,8 @@ pub struct SpreyDesen {
     zoom: f32,
     /// Örgü görünümü ve ilmek boy oranı (% , 0 = 90)
     orgu: bool,
+    px: Vec<[u8; 3]>,
+    genislik: usize,
     boy_orani: u32,
     kay: egui::Vec2,
     /// Geri Al / İleri Al geçmişi ve son kaydedilen durum
@@ -294,60 +296,46 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// Bir ilmeğin çizgisi: gölgeli, yuvarlak uçlu iplik.
-fn iplik(img: &mut ColorImage, a: (f32, f32), b: (f32, f32), kalin: f32, renk: [u8; 3]) {
-    // Önce koyu gölge (biraz kalın), sonra iplik
-    for (r, c, alfa) in [(kalin * 0.5 + 0.4, [18, 20, 24], 145.0 / 255.0), (kalin * 0.5, renk, 1.0)] {
-        let [gw, gh] = img.size;
-        let x0 = (a.0.min(b.0) - r - 1.0).max(0.0) as usize;
-        let x1 = ((a.0.max(b.0) + r + 1.0).max(0.0) as usize).min(gw);
-        let y0 = (a.1.min(b.1) - r - 1.0).max(0.0) as usize;
-        let y1 = ((a.1.max(b.1) + r + 1.0).max(0.0) as usize).min(gh);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let boy2 = (dx * dx + dy * dy).max(0.001);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let (px, py) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
-                let t = ((px * dx + py * dy) / boy2).clamp(0.0, 1.0);
-                let ortu = (r + 0.5 - (px - t * dx).hypot(py - t * dy)).clamp(0.0, 1.0) * alfa;
-                if ortu > 0.0 {
-                    let p = &mut img.pixels[y * gw + x];
-                    let k = |e: u8, n: u8| (e as f32 + (n as f32 - e as f32) * ortu) as u8;
-                    *p = Color32::from_rgb(k(p.r(), c[0]), k(p.g(), c[1]), k(p.b(), c[2]));
-                }
+/// Görünen ilmekleri vektör olarak çizer: her yakınlıkta net, renkler desenle aynı.
+fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]) {
+    let h = px.len() / w;
+    let (sw, sh) = (resim.width() / w as f32, resim.height() / h as f32);
+    let gorunen = painter.clip_rect();
+    let ilk = |a: f32, adim: f32| (a / adim).floor().max(0.0) as usize;
+    let x0 = ilk(gorunen.left() - resim.left(), sw);
+    let x1 = (ilk(gorunen.right() - resim.left(), sw) + 1).min(w);
+    let y0 = ilk(gorunen.top() - resim.top(), sh);
+    let y1 = (ilk(gorunen.bottom() - resim.top(), sh) + 1).min(h);
+    // Sol bacak (ilmek içi oranlar); sağ bacak bunun aynası
+    const BACAK: [(f32, f32); 6] = [
+        (0.03, 0.08),
+        (0.22, -0.04),
+        (0.49, 0.52),
+        (0.49, 0.98),
+        (0.38, 1.02),
+        (0.06, 0.42),
+    ];
+    for satir in y0..y1 {
+        // px satır 0 altta
+        let sira = &px[(h - 1 - satir) * w..][..w];
+        let y = resim.top() + satir as f32 * sh;
+        for (i, &c) in sira.iter().enumerate().take(x1).skip(x0) {
+            let x = resim.left() + i as f32 * sw;
+            let iplik = Color32::from_rgb(c[0], c[1], c[2]);
+            let koyu = |v: u8| (v as u16 * 7 / 10) as u8;
+            let dip = Color32::from_rgb(koyu(c[0]), koyu(c[1]), koyu(c[2]));
+            let hucre = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(sw, sh));
+            painter.rect_filled(hucre, 0.0, dip);
+            let sol = BACAK.iter().map(|&(u, v)| egui::pos2(x + u * sw, y + v * sh));
+            let sag = BACAK
+                .iter()
+                .rev()
+                .map(|&(u, v)| egui::pos2(x + (1.0 - u) * sw, y + v * sh));
+            for nokta in [sol.collect::<Vec<_>>(), sag.collect()] {
+                painter.add(egui::Shape::convex_polygon(nokta, iplik, egui::Stroke::NONE));
             }
         }
     }
-}
-
-/// Örgü görünümü: 1 piksel = 1 ilmek. `px` satır 0 altta.
-fn orgu_resmi(w: usize, h: usize, px: &[[u8; 3]], oran: f32) -> ColorImage {
-    let mut gen: f32 = if w > 500 || h > 500 { 7.0 } else { 10.0 };
-    // Ekran kartı sınırını aşmasın
-    gen = gen.min(4096.0 / (w as f32 * 0.74)).min(4096.0 / (h as f32 * oran));
-    let sutun = (gen * 0.74).round().max(2.0);
-    let satir = (gen * oran).round().max(2.0);
-    let size = [w * sutun as usize, h * satir as usize];
-    let mut img = ColorImage {
-        size,
-        pixels: vec![Color32::from_rgb(145, 150, 158); size[0] * size[1]],
-    };
-    let kalin = (sutun / 0.74 * 0.22).max(1.1);
-    // İki geçiş: önce bütün üst katmanlar, sonra alt katmanlar
-    for (ust_y, alt_y, ust_x, alt_x) in [(-0.28, 0.14, 0.36, 0.10), (0.12, 1.15, 0.10, 0.42)] {
-        for (no, sira) in px.chunks(w).rev().enumerate() {
-            let y = no as f32 * satir;
-            for (i, &c) in sira.iter().enumerate() {
-                let x = i as f32 * sutun;
-                for (u, a) in [(ust_x, alt_x), (1.0 - ust_x, 1.0 - alt_x)] {
-                    let bas = (x + sutun * u, y + satir * ust_y);
-                    let son = (x + sutun * a, y + satir * alt_y);
-                    iplik(&mut img, bas, son, kalin, c);
-                }
-            }
-        }
-    }
-    img
 }
 
 fn bmp(w: usize, h: usize, px: &[[u8; 3]]) -> Vec<u8> {
@@ -536,7 +524,13 @@ impl SpreyDesen {
         let sigdir = (alan.width() / boyut.x).min(alan.height() / boyut.y);
         let resim = egui::Rect::from_center_size(alan.center() + self.kay, boyut * sigdir * yeni);
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-        ui.painter_at(alan).image(tex, resim, uv, Color32::WHITE);
+        let painter = ui.painter_at(alan);
+        // İlmek ekranda çok küçükse düz renk göster (yanlış renk/hare oluşmasın)
+        if self.orgu && self.genislik > 0 && resim.width() / self.genislik as f32 >= 4.0 {
+            orgu_ciz(&painter, resim, self.genislik, &self.px);
+        } else {
+            painter.image(tex, resim, uv, Color32::WHITE);
+        }
         // Sürüklemeden tıklama: resmin içindeki oran (0..1)
         yanit
             .interact_pointer_pos()
@@ -672,19 +666,16 @@ impl SpreyDesen {
             );
             if anahtar != self.son || self.tex.is_none() {
                 let px = uret(&a, w, h, &m);
-                let (img, suzgec) = if self.orgu {
-                    let oran = self.boy_orani as f32 / 100.0;
-                    (orgu_resmi(w, h, &px, oran), TextureOptions::LINEAR)
-                } else {
-                    let pixels = px
-                        .chunks(w)
-                        .rev()
-                        .flatten()
-                        .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-                        .collect();
-                    (ColorImage { size: [w, h], pixels }, TextureOptions::NEAREST)
-                };
-                self.tex = Some(ui.ctx().load_texture("sprey", img, suzgec));
+                let pixels = px
+                    .chunks(w)
+                    .rev()
+                    .flatten()
+                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+                    .collect();
+                let img = ColorImage { size: [w, h], pixels };
+                self.tex = Some(ui.ctx().load_texture("sprey", img, TextureOptions::NEAREST));
+                self.px = px;
+                self.genislik = w;
                 self.son = anahtar;
             }
             if let Some(tex) = self.tex.as_ref().map(egui::TextureHandle::id) {

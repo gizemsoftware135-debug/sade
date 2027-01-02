@@ -97,7 +97,6 @@ impl Ayar {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
-        // Eski kayıt (yalnız sprey, 10 sayı) baklava varsayılanlarıyla tamamlanır.
         if v.len() == 10 {
             v.extend(Self::default().sayilar().into_iter().skip(10));
         }
@@ -131,7 +130,7 @@ impl Ayar {
             bir_bir: v[18].min(1),
             ozel: v[19..]
                 .chunks_exact(3)
-                .filter(|t| t[0] >= 15_000) // eski (aynalı) boyamalar atlanır
+                .filter(|t| t[0] >= 15_000)
                 .map(|t| ((t[0] as i64 - 20_000, t[1] as i64 - 20_000), rgb(t[2])))
                 .collect(),
         }
@@ -195,7 +194,6 @@ fn maske(doc: &FormDocument) -> Option<(usize, usize, Vec<bool>)> {
     Some((w, h, m))
 }
 
-/// Çizgilenme yapmayan karıştırma (splitmix64).
 fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     let mut z = ((x as u64) << 40 ^ (y as u64) << 16 ^ t as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -218,9 +216,7 @@ fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
     (u.div_euclid(d), v.div_euclid(d))
 }
 
-/// Bir baklavanın rengi: tek tek boyandıysa o, yoksa sıradaki renk.
 fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
-    // 0: yatay sıralar, 1: dikey sütunlar (orta baklava her ikisinde 0)
     let no = if a.sira == 0 {
         (i - j - 1).abs()
     } else {
@@ -235,30 +231,24 @@ fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
     }
 }
 
-/// Lageli baklava. İlk sıradan tam başlar; özel boyama tüm baklavayı (kenar dahil) kaplar.
+/// Lageli baklava: lage çizgileri korunur, özel boyama baklavanın içini/hücresini boyar.
 fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
     let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
     let (u, v, d) = uvd(a, x, y, w, h);
-    let (i, j) = (u.div_euclid(d), v.div_euclid(d));
-
-    if !a.ozel.is_empty() {
-        if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == (i, j)) {
-            return c;
-        }
-    }
-
-    let yari = en.min(boy).max(1).min(d / 6);
-    let kay = if a.cizgi == 2 { (a.ara as i64 * boy) % d } else { 0 };
-    let uzerinde = |t: i64| {
-        let mesafe = (t.rem_euclid(d) - d / 2).abs();
-        (mesafe - kay).abs() <= yari || (mesafe + kay - d).abs() <= yari
-    };
+    let yari = (en.max(boy) / 2).max(1).min(d / 4);
+    let kay = if a.cizgi == 2 { a.ara as i64 * boy } else { 0 };
+    let uzerinde = |t: i64| ((t.rem_euclid(d) - d / 2).abs() - kay).abs() <= yari;
     let lage_sirasi = a.bir_bir == 0 || y % 2 == 0;
     if a.cizgi > 0 && lage_sirasi && (uzerinde(u) || uzerinde(v)) {
         return a.lage;
     }
-
-    hucre_rengi(a, i, j)
+    let k = (u.div_euclid(d), v.div_euclid(d));
+    if !a.ozel.is_empty() {
+        if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
+            return c;
+        }
+    }
+    hucre_rengi(a, k.0, k.1)
 }
 
 fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
@@ -288,7 +278,6 @@ fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// İlmek arası: ipliğin hafif gölgesi; koyu renkte hafif açığı.
 fn ilmek_arasi(c: [u8; 3]) -> Color32 {
     let parlaklik = (c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100;
     let ton = |v: u8| {
@@ -301,7 +290,6 @@ fn ilmek_arasi(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(ton(c[0]), ton(c[1]), ton(c[2]))
 }
 
-/// Görünen ilmekleri vektör olarak çizer: her yakınlıkta net, renkler desenle aynı.
 fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]) {
     let h = px.len() / w;
     let (sw, sh) = (resim.width() / w as f32, resim.height() / h as f32);

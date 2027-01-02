@@ -16,6 +16,8 @@ pub struct SpreyDesen {
     /// Baklava boyama fırçasının rengi
     firca: Option<[u8; 3]>,
     zoom: f32,
+    /// M1plus'a çizdirme denemesinin durumu
+    cizim: Durum,
     /// Örgü görünümü ve ilmek boy oranı (% , 0 = 90)
     orgu: bool,
     px: Vec<[u8; 3]>,
@@ -671,6 +673,22 @@ impl SpreyDesen {
                 if self.orgu {
                     sayi(ui, "İlmek boy oranı %", &mut self.boy_orani, 30, 150);
                 }
+                let (yazi, renk, calisiyor) = self.cizim.lock().map(|d| d.clone()).unwrap_or_default();
+                if ui
+                    .add_enabled(!calisiyor, egui::Button::new("✏ M1'e Çizdir (20×20 deneme)"))
+                    .clicked()
+                {
+                    m1_cizdir(self.cizim.clone(), &uret(&a, w, h, &m), &m, w, h);
+                }
+                if !yazi.is_empty() {
+                    ui.colored_label(Color32::from_rgb(200, 90, 0), yazi);
+                    if let Some(c) = renk {
+                        kare(ui, c, false);
+                    }
+                }
+                if calisiyor {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+                }
                 ui.label(format!("{w} iğne x {h} sıra"));
                 ui.label(&self.durum);
             });
@@ -737,5 +755,175 @@ impl SpreyDesen {
             self.ileri.clear();
         }
         self.ayar = Some(a);
+    }
+}
+
+/// (mesaj, gösterilecek renk, çalışıyor mu)
+type Durum = std::sync::Arc<std::sync::Mutex<(String, Option<[u8; 3]>, bool)>>;
+
+const DENEME: usize = 20;
+
+/// Desenin ortasındaki 20x20 ilmeği, açık M1plus penceresinde fareyle çizer.
+fn m1_cizdir(durum: Durum, px: &[[u8; 3]], m: &[bool], w: usize, h: usize) {
+    if w < DENEME || h < DENEME {
+        yaz_durum(&durum, "Kalıp 20x20'den küçük.", None, false);
+        return;
+    }
+    let (x0, y0) = ((w - DENEME) / 2, (h - DENEME) / 2);
+    // Satır 0 altta; kalıp dışı ilmek çizilmez
+    let alan: Vec<Option<[u8; 3]>> = (0..DENEME * DENEME)
+        .map(|i| {
+            let k = (y0 + i / DENEME) * w + x0 + i % DENEME;
+            m[k].then_some(px[k])
+        })
+        .collect();
+    yaz_durum(&durum, "Başlıyor...", None, true);
+    std::thread::spawn(move || {
+        let son = match fare::ciz(&durum, &alan) {
+            Ok(()) => "Bitti. M1plus'ta 20x20 alanı kontrol edin.".to_string(),
+            Err(e) => e,
+        };
+        yaz_durum(&durum, &son, None, false);
+    });
+}
+
+fn yaz_durum(d: &Durum, yazi: &str, renk: Option<[u8; 3]>, calisiyor: bool) {
+    if let Ok(mut g) = d.lock() {
+        *g = (yazi.to_string(), renk, calisiyor);
+    }
+}
+
+#[cfg(windows)]
+mod fare {
+    use super::{yaz_durum, Durum, DENEME};
+    use std::{thread::sleep, time::Duration};
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Nokta {
+        x: i32,
+        y: i32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(p: *mut Nokta) -> i32;
+        fn SetCursorPos(x: i32, y: i32) -> i32;
+        fn mouse_event(bayrak: u32, dx: u32, dy: u32, veri: u32, ek: usize);
+        fn GetAsyncKeyState(tus: i32) -> i16;
+        fn GetForegroundWindow() -> isize;
+        fn MessageBeep(tur: u32) -> i32;
+    }
+
+    const SHIFT: i32 = 0x10;
+    const ESC: i32 = 0x1B;
+
+    fn basili(tus: i32) -> bool {
+        unsafe { GetAsyncKeyState(tus) < 0 }
+    }
+
+    fn bekle(ms: u64) -> Result<(), String> {
+        if basili(ESC) {
+            return Err("Esc ile durduruldu.".into());
+        }
+        sleep(Duration::from_millis(ms));
+        Ok(())
+    }
+
+    /// Kullanıcı fareyi yere getirip Shift'e basınca imleç konumunu ve öndeki pencereyi alır.
+    fn nokta_al() -> Result<(Nokta, isize), String> {
+        while basili(SHIFT) {
+            bekle(20)?;
+        }
+        for _ in 0..6000 {
+            if basili(SHIFT) {
+                let mut p = Nokta::default();
+                let pencere = unsafe {
+                    GetCursorPos(&mut p);
+                    MessageBeep(0);
+                    GetForegroundWindow()
+                };
+                while basili(SHIFT) {
+                    bekle(20)?;
+                }
+                return Ok((p, pencere));
+            }
+            bekle(20)?;
+        }
+        Err("2 dakika Shift'e basılmadı, iptal edildi.".into())
+    }
+
+    fn surukle(bas: Nokta, son: Nokta) -> Result<(), String> {
+        unsafe { SetCursorPos(bas.x, bas.y) };
+        bekle(25)?;
+        unsafe { mouse_event(0x0002, 0, 0, 0, 0) };
+        bekle(25)?;
+        unsafe { SetCursorPos(son.x, son.y) };
+        let bekleme = bekle(35);
+        // Esc'de bile fare tuşu basılı kalmasın
+        unsafe { mouse_event(0x0004, 0, 0, 0, 0) };
+        bekleme?;
+        bekle(35)
+    }
+
+    pub fn ciz(durum: &Durum, alan: &[Option<[u8; 3]>]) -> Result<(), String> {
+        let iste = |yazi: &str, renk| yaz_durum(durum, yazi, renk, true);
+        iste("M1plus'ta fareyi deneme alanının SOL ALT ilmeğine getirip Shift'e basın (Esc: iptal).", None);
+        let (a, m1) = nokta_al()?;
+        iste("Aynı ilmekten 19 SAĞA ve 19 YUKARI gidip Shift'e basın.", None);
+        let (b, _) = nokta_al()?;
+        let sw = (b.x - a.x) as f32 / (DENEME - 1) as f32;
+        let sh = (a.y - b.y) as f32 / (DENEME - 1) as f32;
+        if sw < 4.0 || sh < 4.0 {
+            return Err("İlmekler çok küçük ya da noktalar ters. M1plus'ta yakınlaştırın.".into());
+        }
+        let mut renkler: Vec<[u8; 3]> = Vec::new();
+        for c in alan.iter().flatten() {
+            if !renkler.contains(c) {
+                renkler.push(*c);
+            }
+        }
+        let mut palet = Vec::new();
+        for &c in &renkler {
+            iste("M1plus paletinde bu rengin üstüne gelip Shift'e basın:", Some(c));
+            palet.push(nokta_al()?.0);
+        }
+        iste("Çiziliyor, fareye dokunmayın (Esc: durdur).", None);
+        bekle(600)?;
+        let yer = |x: usize, y: usize| Nokta {
+            x: a.x + (x as f32 * sw).round() as i32,
+            y: a.y - (y as f32 * sh).round() as i32,
+        };
+        for (&c, &p) in renkler.iter().zip(&palet) {
+            if unsafe { GetForegroundWindow() } != m1 {
+                return Err("M1plus penceresi önde değil, durduruldu.".into());
+            }
+            surukle(p, p)?;
+            for (y, sira) in alan.chunks(DENEME).enumerate() {
+                let mut x = 0;
+                while x < DENEME {
+                    if sira[x] != Some(c) {
+                        x += 1;
+                        continue;
+                    }
+                    let bas = x;
+                    while x < DENEME && sira[x] == Some(c) {
+                        x += 1;
+                    }
+                    if unsafe { GetForegroundWindow() } != m1 {
+                        return Err("M1plus penceresi önde değil, durduruldu.".into());
+                    }
+                    surukle(yer(bas, y), yer(x - 1, y))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+mod fare {
+    pub fn ciz(_d: &super::Durum, _a: &[Option<[u8; 3]>]) -> Result<(), String> {
+        Err("Yalnız Windows'ta çalışır.".into())
     }
 }

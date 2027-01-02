@@ -322,7 +322,16 @@ fn orgu_ciz(painter: &egui::Painter, resim: egui::Rect, w: usize, px: &[[u8; 3]]
         for (i, &c) in sira.iter().enumerate().take(x1).skip(x0) {
             let x = resim.left() + i as f32 * sw;
             let iplik = Color32::from_rgb(c[0], c[1], c[2]);
-            let koyu = |v: u8| (v as u16 * 7 / 10) as u8;
+            // Açık renkte ilmek arası koyulaşır, siyah/lacivert gibi koyu renkte
+            // açılır: doku her renkte görünür
+            let parlaklik = (c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100;
+            let koyu = |v: u8| {
+                if parlaklik < 70 {
+                    v.saturating_add(60)
+                } else {
+                    (v as u16 * 7 / 10) as u8
+                }
+            };
             let dip = Color32::from_rgb(koyu(c[0]), koyu(c[1]), koyu(c[2]));
             let hucre = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(sw, sh));
             painter.rect_filled(hucre, 0.0, dip);
@@ -526,7 +535,7 @@ impl SpreyDesen {
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         let painter = ui.painter_at(alan);
         // İlmek ekranda çok küçükse düz renk göster (yanlış renk/hare oluşmasın)
-        if self.orgu && self.genislik > 0 && resim.width() / self.genislik as f32 >= 4.0 {
+        if self.orgu && self.genislik > 0 && resim.width() / self.genislik as f32 >= 3.0 {
             orgu_ciz(&painter, resim, self.genislik, &self.px);
         } else {
             painter.image(tex, resim, uv, Color32::WHITE);

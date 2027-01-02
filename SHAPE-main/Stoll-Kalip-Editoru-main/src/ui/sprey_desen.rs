@@ -210,7 +210,7 @@ fn uvd(a: &Ayar, x: usize, y: usize, w: usize, _h: usize) -> (i64, i64, i64) {
     (dx * boy + dy * en, dx * boy - dy * en, d)
 }
 
-/// Baklavanın hücre anahtarı: çizim ve tıklama aynı anahtarı kullanır.
+/// Baklavanın kendi hücre anahtarı: yalnız tıklanan hücre boyanır.
 fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
     let (u, v, d) = uvd(a, x, y, w, h);
     (u.div_euclid(d), v.div_euclid(d))
@@ -231,7 +231,7 @@ fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
     }
 }
 
-/// Lageli baklava: lage çizgileri korunur, özel boyama baklavanın içini/hücresini boyar.
+/// Lageli baklava: lage çizgileri korunur, özel boyama yalnız ilgili hücreye uygulanır.
 fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
     let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
     let (u, v, d) = uvd(a, x, y, w, h);

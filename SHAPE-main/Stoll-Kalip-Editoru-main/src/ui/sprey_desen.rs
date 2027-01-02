@@ -49,8 +49,8 @@ struct Ayar {
     zemin_dahil: u32,
     /// 1: lage 1x1 (bir sıra var, bir sıra yok), 0: her sırada
     bir_bir: u32,
-    /// Tek tek boyanan baklavalar: (hücre, renk)
-    ozel: Vec<((i64, i64), [u8; 3])>,
+    /// Tek tek boyanan baklavalar: ((i, j, sx, sy), renk)
+    ozel: Vec<((i64, i64, i64, i64), [u8; 3])>,
 }
 
 impl Default for Ayar {
@@ -86,8 +86,13 @@ impl Ayar {
         v.extend([self.adet, self.yogunluk, self.yon, self.bas, self.bit, self.tohum]);
         v.extend([self.tip, self.en, self.boy, self.cizgi, rgb(self.lage)]);
         v.extend([self.ara, self.sira, self.zemin_dahil, self.bir_bir]);
-        for &((i, j), c) in &self.ozel {
-            v.extend([(i + 20_000) as u32, (j + 20_000) as u32, rgb(c)]);
+        for &((i, j, sx, sy), c) in &self.ozel {
+            v.extend([
+                (i + 20_000) as u32,
+                (j + 20_000) as u32,
+                ((sx + 1) * 2 + (sy + 1)) as u32,
+                rgb(c),
+            ]);
         }
         v
     }
@@ -103,7 +108,7 @@ impl Ayar {
         if v.len() == 18 {
             v.push(1);
         }
-        if v.len() < 19 || (v.len() - 19) % 3 != 0 {
+        if v.len() < 19 || (v.len() - 19) % 4 != 0 {
             return Self::default();
         }
         let rgb = |n: u32| {
@@ -129,9 +134,17 @@ impl Ayar {
             zemin_dahil: v[17].min(1),
             bir_bir: v[18].min(1),
             ozel: v[19..]
-                .chunks_exact(3)
+                .chunks_exact(4)
                 .filter(|t| t[0] >= 15_000)
-                .map(|t| ((t[0] as i64 - 20_000, t[1] as i64 - 20_000), rgb(t[2])))
+                .map(|t| {
+                    let mask = t[2] as i64;
+                    let sx = if (mask / 2) == 0 { -1 } else { 1 };
+                    let sy = if (mask % 2) == 0 { -1 } else { 1 };
+                    (
+                        (t[0] as i64 - 20_000, t[1] as i64 - 20_000, sx, sy),
+                        rgb(t[3]),
+                    )
+                })
                 .collect(),
         }
     }
@@ -201,19 +214,20 @@ fn rastgele(x: usize, y: usize, t: u32) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Ortaya yatay simetrik, alttan (y = 0) ilk sıradan tam başlayacak u, v ve bölen.
-fn uvd(a: &Ayar, x: usize, y: usize, w: usize, _h: usize) -> (i64, i64, i64) {
-    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
+/// Ortaya göre aynalanmış u, v ve bölen (yalnız tam sayı).
+fn uvd(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64, i64) {
+    let (en, boy) = (a.en as i64, a.boy as i64);
     let dx = (2 * x as i64 + 1 - w as i64).abs();
-    let dy = 2 * y as i64 + 1 + boy;
-    let d = (2 * en * boy).max(1);
-    (dx * boy + dy * en, dx * boy - dy * en, d)
+    let dy = (2 * y as i64 + 1 - h as i64).abs() + boy;
+    (dx * boy + dy * en, dx * boy - dy * en, 2 * en * boy)
 }
 
-/// Baklavanın kendi hücre anahtarı: yalnız tıklanan hücre boyanır.
-fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64) {
+/// Yalnız tıklanan baklavanın anahtarı (aynalanmış diğer baklavalarla çakışmaz).
+fn hucre(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> (i64, i64, i64, i64) {
     let (u, v, d) = uvd(a, x, y, w, h);
-    (u.div_euclid(d), v.div_euclid(d))
+    let sx = if 2 * x + 1 < w { -1 } else { 1 };
+    let sy = if 2 * y + 1 < h { -1 } else { 1 };
+    (u.div_euclid(d), v.div_euclid(d), sx, sy)
 }
 
 fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
@@ -231,24 +245,25 @@ fn hucre_rengi(a: &Ayar, i: i64, j: i64) -> [u8; 3] {
     }
 }
 
-/// Lageli baklava: lage çizgileri korunur, özel boyama yalnız ilgili hücreye uygulanır.
+/// Lageli baklava.
 fn baklava(a: &Ayar, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
-    let (en, boy) = (a.en.max(1) as i64, a.boy.max(1) as i64);
+    let (en, boy) = (a.en as i64, a.boy as i64);
     let (u, v, d) = uvd(a, x, y, w, h);
-    let yari = (en.max(boy) / 2).max(1).min(d / 4);
+    let yari = en.max(boy);
     let kay = if a.cizgi == 2 { a.ara as i64 * boy } else { 0 };
     let uzerinde = |t: i64| ((t.rem_euclid(d) - d / 2).abs() - kay).abs() <= yari;
     let lage_sirasi = a.bir_bir == 0 || y % 2 == 0;
     if a.cizgi > 0 && lage_sirasi && (uzerinde(u) || uzerinde(v)) {
         return a.lage;
     }
-    let k = (u.div_euclid(d), v.div_euclid(d));
+    let (i, j) = (u.div_euclid(d), v.div_euclid(d));
     if !a.ozel.is_empty() {
+        let k = hucre(a, x, y, w, h);
         if let Some(&(_, c)) = a.ozel.iter().find(|o| o.0 == k) {
             return c;
         }
     }
-    hucre_rengi(a, k.0, k.1)
+    hucre_rengi(a, i, j)
 }
 
 fn uret(a: &Ayar, w: usize, h: usize, m: &[bool]) -> Vec<[u8; 3]> {
